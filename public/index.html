@@ -216,15 +216,21 @@
       r.readAsDataURL(file);
     }
 
-    // Banner er chhobi 5 second por por bodlay
+    // Banner er chhobi 2 second por por pash theke slide kore ashe
     let heroIndex = 0;
     const heroList = s => String(s.heroImage || '').split(/\s+/).filter(Boolean);
     setInterval(() => {
       const slides = document.querySelectorAll('.hero-slide');
       if (slides.length < 2) return;
-      heroIndex = (heroIndex + 1) % slides.length;
-      slides.forEach((el, n) => { el.style.opacity = n === heroIndex ? 0.75 : 0; });
-    }, 5000);
+      const prev = heroIndex % slides.length;
+      heroIndex = (prev + 1) % slides.length;
+      const next = slides[heroIndex];
+      slides.forEach((el, n) => { if (n !== prev) { el.style.transition = 'none'; el.style.transform = 'translateX(100%)'; } });
+      void next.offsetWidth;
+      [slides[prev], next].forEach(el => { el.style.transition = 'transform 0.7s ease-in-out'; });
+      slides[prev].style.transform = 'translateX(-100%)';
+      next.style.transform = 'translateX(0%)';
+    }, 2000);
     function addHeroImage(input) {
       const file = input.files?.[0];
       if (!file) return;
@@ -869,7 +875,7 @@
         </header>
 
         <section class="relative h-[440px] sm:h-[520px] bg-stone-900 text-white overflow-hidden">
-          ${heroList(s).map((src, n, all) => `<img src="${esc(src)}" onerror="fallbackImg(this)" style="transition:opacity 1.2s;opacity:${n === heroIndex % all.length ? 0.75 : 0}" class="hero-slide absolute inset-0 w-full h-full object-cover" />`).join('')}
+          ${heroList(s).map((src, n, all) => `<img src="${esc(src)}" onerror="fallbackImg(this)" style="transform:translateX(${n === heroIndex % all.length ? 0 : 100}%)" class="hero-slide absolute inset-0 w-full h-full object-cover opacity-75" />`).join('')}
           <div class="absolute inset-0 bg-gradient-to-r from-black/70 via-black/40 to-transparent"></div>
           <div class="relative z-10 max-w-7xl mx-auto h-full px-6 flex flex-col justify-center">
             <span class="text-xs uppercase tracking-[0.25em] text-stone-200 mb-3 anim-fade-up">Bangladesh Collection</span>
