@@ -174,7 +174,7 @@
     }
     async function refreshAdmin(manual) {
       if (!ui.adminAuthed || ui.mode !== 'ADMIN' || pendingSaves) return;
-      if (!manual && !['DASHBOARD', 'ORDERS'].includes(ui.adminTab)) return;
+      if (!manual && !['DASHBOARD', 'ORDERS', 'HISTORY'].includes(ui.adminTab)) return;
       try {
         const r = await api({ action: 'load', pass: ui.adminPass });
         if (r.ok && r.db && !pendingSaves && r.db.rev !== db.rev) { db = r.db; render(); }
@@ -649,7 +649,7 @@
     }
     const downloadStock = () => downloadExcel(stockRows(), 'Stock', 'rizqkor-stock');
     function downloadOrders() {
-      const list = db.orders.filter(o => ui.orderFilter === 'ALL' || o.status === ui.orderFilter);
+      const list = visibleOrders();
       downloadExcel(list.map(o => {
         const parts = String(o.address || '').split(', ');
         const [upazila = '', district = '', division = ''] = parts.length >= 4 ? parts.splice(-3) : [];
@@ -694,6 +694,19 @@
         storeState = 'READY';
         render();
       } catch (err) { alert('Connect hoyni: ' + err.message); }
+    }
+    const CLOSED = ['DELIVERED', 'CANCELLED', 'RETURNED'];
+    const isClosed = o => CLOSED.includes(o.status);
+    const visibleOrders = () => db.orders.filter(o => isClosed(o) === (ui.adminTab === 'HISTORY') && (ui.orderFilter === 'ALL' || o.status === ui.orderFilter));
+    function deleteOrder(id) {
+      const o = db.orders.find(x => x.id === id);
+      if (!o || !confirm(`${o.customerName} er order ${id} chirotore muche felben?` + (o.stockDeducted ? '\nProduct gulo stock e fire jabe.' : ''))) return;
+      if (o.stockDeducted) o.items.forEach(i => {
+        const v = db.products.find(p => p.id === i.productId)?.variants.find(x => x.id === i.variantId);
+        if (v) v.stock += Number(i.qty);
+      });
+      db.orders = db.orders.filter(x => x.id !== id);
+      saveDb(); render();
     }
     function updateOrderStatus(orderId, nextStatus) {
       const order = db.orders.find(o => o.id === orderId);
@@ -939,7 +952,7 @@
 
     function renderAdmin() {
       const fin = calcFinancials();
-      const tabs = [['DASHBOARD','Dashboard'],['ORDERS',`Orders (${db.orders.length})`],['PRODUCTS',`Products (${db.products.length})`],['STOCK','Stock Report'],['SETTINGS','Store Settings']];
+      const tabs = [['DASHBOARD','Dashboard'],['ORDERS',`New Orders (${db.orders.filter(o => !isClosed(o)).length})`],['HISTORY',`Order History (${db.orders.filter(isClosed).length})`],['PRODUCTS',`Products (${db.products.length})`],['STOCK','Stock Report'],['SETTINGS','Store Settings']];
       let content = '';
       if (ui.adminTab === 'DASHBOARD') {
         const cards = [
@@ -958,21 +971,21 @@
               ${db.orders.slice(0,6).map(o => `<tr><td class="py-2 font-medium">${esc(o.id)}</td><td>${esc(o.customerName)} (${esc(o.phone)})</td><td>${esc(o.paymentMethod)}</td><td>${money(o.total)}</td><td><span class="px-2 py-0.5 text-xs bg-slate-100 rounded">${o.status}</span></td></tr>`).join('')}
             </tbody></table></div>` : `<p class="text-sm text-slate-500">No orders placed yet.</p>`}
           </div>`;
-      } else if (ui.adminTab === 'ORDERS') {
-        const list = db.orders.filter(o => ui.orderFilter === 'ALL' || o.status === ui.orderFilter);
+      } else if (ui.adminTab === 'ORDERS' || ui.adminTab === 'HISTORY') {
+        const list = visibleOrders();
         content = `
           <div class="bg-white p-6 rounded-xl border space-y-4">
             <div class="flex flex-wrap justify-between items-center gap-3">
-              <h2 class="font-semibold text-lg">Order Management</h2>
+              <h2 class="font-semibold text-lg">${ui.adminTab === 'HISTORY' ? 'Order History (Delivered / Cancelled / Returned)' : 'New Orders'}</h2>
               <button type="button" onclick="refreshAdmin(true)" class="border rounded-lg px-3 py-1.5 text-sm">Refresh</button>
               <button type="button" onclick="downloadOrders()" class="bg-emerald-600 text-white rounded-lg px-3 py-1.5 text-sm">Download Excel</button>
               <select onchange="ui.orderFilter=this.value;render()" class="border rounded-lg px-3 py-1.5 text-sm">
-                ${['ALL','PENDING','CONFIRMED','PROCESSING','SHIPPED','DELIVERED','CANCELLED','RETURNED'].map(st => `<option value="${st}" ${ui.orderFilter===st?'selected':''}>${st}</option>`).join('')}
+                ${['ALL', ...(ui.adminTab === 'HISTORY' ? CLOSED : ['PENDING','CONFIRMED','PROCESSING','SHIPPED'])].map(st => `<option value="${st}" ${ui.orderFilter===st?'selected':''}>${st}</option>`).join('')}
               </select>
             </div>
             ${list.length ? `<div class="overflow-auto border rounded-lg" style="max-height:70vh">
               <table class="text-xs border-collapse whitespace-nowrap text-left">
-                <thead><tr>${['#','Order ID','Date & Time','Customer Name','Phone','WhatsApp','Address','Upazila','District','Division','Delivery Area','Products (Color / Size x Qty)','Total Qty','Subtotal','Delivery','Total','Payment','Transaction ID','Customer Note','Stock','Status'].map(h => `<th class="border px-3 py-2 bg-slate-100 sticky top-0">${h}</th>`).join('')}</tr></thead>
+                <thead><tr>${['#','Order ID','Date & Time','Customer Name','Phone','WhatsApp','Address','Upazila','District','Division','Delivery Area','Products (Color / Size x Qty)','Total Qty','Subtotal','Delivery','Total','Payment','Transaction ID','Customer Note','Stock','Status','Delete'].map(h => `<th class="border px-3 py-2 bg-slate-100 sticky top-0">${h}</th>`).join('')}</tr></thead>
                 <tbody>${list.map((o, n) => {
                   const parts = String(o.address || '').split(', ');
                   const [upazila = '', district = '', division = ''] = parts.length >= 4 ? parts.splice(-3) : [];
@@ -983,7 +996,8 @@
                     o.items.reduce((t, i) => t + Number(i.qty), 0), money(o.subtotal), money(o.delivery), `<strong>${money(o.total)}</strong>`,
                     esc(o.paymentMethod), esc(o.txId), `<div class="whitespace-normal" style="min-width:160px">${esc(o.note)}</div>`,
                     o.stockDeducted ? 'Deducted' : 'Restored',
-                    `<select onchange="updateOrderStatus('${o.id}',this.value)" class="border rounded px-2 py-1 bg-slate-50">${['PENDING','CONFIRMED','PROCESSING','SHIPPED','DELIVERED','CANCELLED','RETURNED'].map(st => `<option value="${st}" ${o.status===st?'selected':''}>${st}</option>`).join('')}</select>`];
+                    `<select onchange="updateOrderStatus('${o.id}',this.value)" class="border rounded px-2 py-1 bg-slate-50">${['PENDING','CONFIRMED','PROCESSING','SHIPPED','DELIVERED','CANCELLED','RETURNED'].map(st => `<option value="${st}" ${o.status===st?'selected':''}>${st}</option>`).join('')}</select>`,
+                    `<button type="button" onclick="deleteOrder('${o.id}')" class="text-rose-600 underline">Delete</button>`];
                   return `<tr class="hover:bg-slate-50 align-top">${cells.map(c => `<td class="border px-3 py-2">${c ?? ''}</td>`).join('')}</tr>`;
                 }).join('')}</tbody>
               </table>
@@ -1175,7 +1189,7 @@
             <div>
               <div class="text-white font-bold text-lg tracking-wide pb-5 border-b border-slate-800">${esc(db.settings.storeName)}</div>
               <nav class="mt-5 space-y-1.5 text-sm">
-                ${tabs.map(([k, l]) => `<button onclick="ui.adminTab='${k}';render()" class="w-full text-left px-3 py-2.5 rounded-lg ${ui.adminTab===k?'bg-emerald-500/15 text-emerald-400 font-medium':'hover:bg-slate-800'}">${l}</button>`).join('')}
+                ${tabs.map(([k, l]) => `<button onclick="ui.adminTab='${k}';ui.orderFilter='ALL';render()" class="w-full text-left px-3 py-2.5 rounded-lg ${ui.adminTab===k?'bg-emerald-500/15 text-emerald-400 font-medium':'hover:bg-slate-800'}">${l}</button>`).join('')}
               </nav>
             </div>
             <div class="pt-6 border-t border-slate-800 space-y-2 text-xs">
