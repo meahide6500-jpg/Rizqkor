@@ -881,20 +881,24 @@
                 ${['ALL','PENDING','CONFIRMED','PROCESSING','SHIPPED','DELIVERED','CANCELLED','RETURNED'].map(st => `<option value="${st}" ${ui.orderFilter===st?'selected':''}>${st}</option>`).join('')}
               </select>
             </div>
-            ${list.length ? list.map(o => `
-              <div class="border rounded-lg p-4 text-sm space-y-2">
-                <div class="flex flex-wrap justify-between gap-2">
-                  <div><span class="font-bold">${esc(o.id)}</span> — ${esc(o.customerName)} (${esc(o.phone)})<p class="text-xs text-slate-500">${esc(o.address)}</p></div>
-                  <div class="flex items-center gap-2"><span class="font-bold">${money(o.total)}</span>
-                    <select onchange="updateOrderStatus('${o.id}',this.value)" class="border rounded px-2 py-1 text-xs bg-slate-50">
-                      ${['PENDING','CONFIRMED','PROCESSING','SHIPPED','DELIVERED','CANCELLED','RETURNED'].map(st => `<option value="${st}" ${o.status===st?'selected':''}>${st}</option>`).join('')}
-                    </select>
-                  </div>
-                </div>
-                <div class="text-xs text-slate-600">Payment: <strong>${esc(o.paymentMethod)}</strong> ${o.txId ? `| TxID: <code>${esc(o.txId)}</code>` : ''} | Stock: ${o.stockDeducted ? 'Deducted' : 'Restored'}</div>
-                <div class="text-xs text-slate-600">WhatsApp: ${esc(o.whatsapp)} | Order time: ${new Date(o.createdAt).toLocaleString('en-GB')}${o.note ? ` | Note: ${esc(o.note)}` : ''}</div>
-                <div class="text-xs bg-slate-50 p-2 rounded">${o.items.map(i => `${esc(i.name)} (${esc(i.color)}/${esc(i.size)}) x${i.qty}`).join(', ')}</div>
-              </div>`).join('') : `<p class="text-sm text-slate-500">No orders match this filter.</p>`}
+            ${list.length ? `<div class="overflow-auto border rounded-lg" style="max-height:70vh">
+              <table class="text-xs border-collapse whitespace-nowrap text-left">
+                <thead><tr>${['#','Order ID','Date & Time','Customer Name','Phone','WhatsApp','Address','Upazila','District','Division','Delivery Area','Products (Color / Size x Qty)','Total Qty','Subtotal','Delivery','Total','Payment','Transaction ID','Customer Note','Stock','Status'].map(h => `<th class="border px-3 py-2 bg-slate-100 sticky top-0">${h}</th>`).join('')}</tr></thead>
+                <tbody>${list.map((o, n) => {
+                  const parts = String(o.address || '').split(', ');
+                  const [upazila = '', district = '', division = ''] = parts.length >= 4 ? parts.splice(-3) : [];
+                  const cells = [n + 1, esc(o.id), new Date(o.createdAt).toLocaleString('en-GB'), esc(o.customerName), esc(o.phone), esc(o.whatsapp),
+                    `<div class="whitespace-normal" style="min-width:200px">${esc(parts.join(', '))}</div>`, esc(upazila), esc(district), esc(division),
+                    o.zone === 'INSIDE_DHAKA' ? 'Inside Dhaka' : o.zone ? 'Outside Dhaka' : '',
+                    o.items.map(i => `${esc(i.name)} (${esc(i.color)} / ${esc(i.size)}) x${i.qty}`).join('<br>'),
+                    o.items.reduce((t, i) => t + Number(i.qty), 0), money(o.subtotal), money(o.delivery), `<strong>${money(o.total)}</strong>`,
+                    esc(o.paymentMethod), esc(o.txId), `<div class="whitespace-normal" style="min-width:160px">${esc(o.note)}</div>`,
+                    o.stockDeducted ? 'Deducted' : 'Restored',
+                    `<select onchange="updateOrderStatus('${o.id}',this.value)" class="border rounded px-2 py-1 bg-slate-50">${['PENDING','CONFIRMED','PROCESSING','SHIPPED','DELIVERED','CANCELLED','RETURNED'].map(st => `<option value="${st}" ${o.status===st?'selected':''}>${st}</option>`).join('')}</select>`];
+                  return `<tr class="hover:bg-slate-50 align-top">${cells.map(c => `<td class="border px-3 py-2">${c ?? ''}</td>`).join('')}</tr>`;
+                }).join('')}</tbody>
+              </table>
+            </div>` : `<p class="text-sm text-slate-500">No orders match this filter.</p>`}
           </div>`;
       } else if (ui.adminTab === 'PRODUCTS') {
         content = `
@@ -1075,7 +1079,7 @@
               <button onclick="ui.adminAuthed=false;ui.adminPass='';goToStore()" class="w-full text-slate-400 py-1 hover:text-white">Logout Admin</button>
             </div>
           </aside>
-          <main class="flex-1 p-5 sm:p-8 overflow-y-auto">${content}</main>
+          <main class="flex-1 min-w-0 p-5 sm:p-8 overflow-y-auto">${content}</main>
         </div>`;
     }
 
