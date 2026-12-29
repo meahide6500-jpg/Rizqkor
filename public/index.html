@@ -518,6 +518,17 @@
       if (ui.cart.length) openCheckoutModal(); else refreshCartDrawerInner();
     }
 
+    function deliveryFor(subtotal, zone) {
+      const s = db.settings;
+      if (Number(s.freeDeliveryOver) && subtotal >= Number(s.freeDeliveryOver)) return 0;
+      return Number(zone === 'INSIDE_DHAKA' ? s.insideDhakaCharge : s.outsideDhakaCharge);
+    }
+    function showTotal(zone) {
+      const subtotal = ui.cart.reduce((t, i) => t + i.price * i.qty, 0);
+      document.getElementById('coDelivery').textContent = money(deliveryFor(subtotal, zone));
+      document.getElementById('coTotal').textContent = money(subtotal + deliveryFor(subtotal, zone));
+    }
+
     function openCheckoutModal() {
       const s = db.settings;
       const subtotal = ui.cart.reduce((sum, i) => sum + i.price * i.qty, 0);
@@ -534,7 +545,7 @@
                 <div><label class="text-xs font-semibold">Mobile Number *</label><input required name="phone" placeholder="017XXXXXXXX" class="w-full border p-2 mt-1" /></div>
                 <div><label class="text-xs font-semibold">WhatsApp Number</label><input name="whatsapp" placeholder="Optional" class="w-full border p-2 mt-1" /></div>
                 <div><label class="text-xs font-semibold">Delivery Zone *</label>
-                  <select name="zone" class="w-full border p-2 mt-1">
+                  <select name="zone" onchange="showTotal(this.value)" class="w-full border p-2 mt-1">
                     <option value="INSIDE_DHAKA">Inside Dhaka (${money(s.insideDhakaCharge)})</option>
                     <option value="OUTSIDE_DHAKA">Outside Dhaka (${money(s.outsideDhakaCharge)})</option>
                   </select>
@@ -558,7 +569,9 @@
               <div><label class="text-xs font-semibold">Order Notes</label><input name="note" placeholder="Optional delivery instruction" class="w-full border p-2 mt-1" /></div>
               <div class="border-t pt-3 text-xs space-y-1">
                 <p class="flex justify-between"><span>Items Subtotal:</span><strong>${money(subtotal)}</strong></p>
-                <p class="text-stone-500">Free delivery applies automatically on orders over ${money(s.freeDeliveryOver)}.</p>
+                <p class="flex justify-between"><span>Delivery Charge:</span><strong id="coDelivery">${money(deliveryFor(subtotal, 'INSIDE_DHAKA'))}</strong></p>
+                <p class="flex justify-between text-base border-t pt-2"><span class="font-semibold">Total Payable:</span><strong id="coTotal">${money(subtotal + deliveryFor(subtotal, 'INSIDE_DHAKA'))}</strong></p>
+                ${Number(s.freeDeliveryOver) ? `<p class="text-stone-500">Free delivery applies automatically on orders of ${money(s.freeDeliveryOver)} or more.</p>` : ''}
               </div>
               <button type="submit" class="w-full bg-[#1A1A1A] text-white py-3 text-xs font-semibold uppercase tracking-widest hover:bg-black">
                 Confirm Order
