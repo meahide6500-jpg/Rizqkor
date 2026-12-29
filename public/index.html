@@ -3,7 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Aurelien Dhaka — Clothing Store</title>
+  <title>RIZQKOR</title>
+  <meta property="og:title" content="RIZQKOR" />
+  <meta property="og:site_name" content="RIZQKOR" />
+  <meta property="og:description" content="RIZQKOR online store" />
+  <meta name="description" content="RIZQKOR online store" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -24,6 +29,7 @@
 <body class="bg-[#F8F6F2] text-[#1A1A1A] antialiased">
   <div id="app"></div>
   <div id="modalRoot"></div>
+  <datalist id="sizeList"><option value="S"></option><option value="M"></option><option value="L"></option><option value="XL"></option><option value="XXL"></option><option value="28"></option><option value="29"></option><option value="30"></option><option value="31"></option><option value="32"></option><option value="33"></option><option value="34"></option><option value="36"></option><option value="38"></option><option value="39"></option><option value="40"></option><option value="41"></option><option value="42"></option><option value="43"></option><option value="44"></option><option value="Free Size"></option></datalist>
 
   <script>
     const API_URL = '/api';
@@ -31,7 +37,7 @@
     const STORAGE_KEY = 'bd_clothing_erp_free_v1';
     const DEFAULT_DATA = {
       settings: {
-        storeName: 'AURELIEN DHAKA',
+        storeName: 'RIZQKOR',
         announcement: 'Complimentary shipping on orders over ৳3,000 | Cash on Delivery Available',
         heroTitle: 'Timeless Design. Modern Essence.',
         heroSubtitle: 'Discover effortless shirts, tees, jeans, and tailored trousers crafted for everyday comfort in Bangladesh.',
@@ -565,11 +571,11 @@
             <h2 class="font-serif-brand text-3xl">Order Confirmed!</h2>
             <p class="text-sm text-stone-600">Order ID: <strong>${esc(order.id)}</strong><br/>Total Payable: <strong>${money(order.total)}</strong></p>
             <p class="text-xs bg-amber-50 border border-amber-200 p-3 text-amber-900">
-              Click below to send this order directly to our WhatsApp for instant confirmation!
+              Your order has been received. Have a question? Chat with us on WhatsApp.
             </p>
             <a href="${buildOrderWhatsAppUrl(order)}" target="_blank" rel="noopener noreferrer"
               class="block w-full bg-[#25D366] text-white py-3 text-sm font-semibold rounded-sm hover:bg-[#1ebe5d]">
-              Send Order on WhatsApp
+              Chat with us on WhatsApp
             </a>
             <button type="button" onclick="closeModal()" class="text-xs underline text-stone-500">Continue Shopping</button>
           </div>
@@ -577,12 +583,48 @@
     }
 
     function buildOrderWhatsAppUrl(order) {
-      const itemsText = order.items.map(i => `• ${i.name} (${i.color}/${i.size}) x${i.qty} = ${money(i.price * i.qty)}`).join('\n');
-      const msg = `*NEW ORDER - ${db.settings.storeName}*\nOrder ID: ${order.id}\nName: ${order.customerName}\nPhone: ${order.phone}\nAddress: ${order.address}\nPayment: ${order.paymentMethod}${order.txId ? ` (TxID: ${order.txId})` : ''}\n\n*Items:*\n${itemsText}\n\nSubtotal: ${money(order.subtotal)}\nDelivery: ${money(order.delivery)}\n*Total: ${money(order.total)}*`;
+      const msg = `Hello ${db.settings.storeName}, I placed an order (Order ID: ${order.id}). I would like to chat about it.`;
       return `https://wa.me/${(db.settings.whatsappNumber || '').replace(/\D/g, '')}?text=${encodeURIComponent(msg)}`;
     }
 
     // ---------- ADMIN LOGIC ----------
+    const cleanSize = el => { el.value = el.value.replace(/['"\\<>]/g, ''); };
+    const today = () => new Date().toLocaleDateString('en-CA');
+    function downloadExcel(rows, sheetName, fileName) {
+      if (!window.XLSX) return alert('Excel tool load hoyni. Internet check kore page reload din.');
+      if (!rows.length) return alert('Download korar moto data nai.');
+      const ws = XLSX.utils.json_to_sheet(rows);
+      ws['!cols'] = Object.keys(rows[0]).map(k => ({ wch: Math.min(50, Math.max(k.length, ...rows.map(r => String(r[k] ?? '').length)) + 2) }));
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, sheetName);
+      XLSX.writeFile(wb, `${fileName}-${today()}.xlsx`);
+    }
+    function stockRows() {
+      const sold = {};
+      db.orders.filter(o => o.status !== 'CANCELLED' && o.status !== 'RETURNED')
+        .forEach(o => o.items.forEach(i => { sold[i.variantId] = (sold[i.variantId] || 0) + Number(i.qty); }));
+      return db.products.flatMap(p => p.variants.map(v => {
+        const stock = Number(v.stock), price = Number(v.discountPrice || v.price);
+        return { 'Product': p.name, 'SKU': p.sku, 'Category': p.category, 'Color': v.color, 'Size': v.size,
+          'Sold Qty': sold[v.id] || 0, 'Stock Qty': stock, 'Purchase Cost': Number(v.cost), 'Selling Price': price,
+          'Stock Value (Cost)': stock * Number(v.cost), 'Stock Value (Sale)': stock * price,
+          'Status': stock === 0 ? 'Out of Stock' : stock < 5 ? 'Low Stock' : 'In Stock' };
+      }));
+    }
+    const downloadStock = () => downloadExcel(stockRows(), 'Stock', 'rizqkor-stock');
+    function downloadOrders() {
+      const list = db.orders.filter(o => ui.orderFilter === 'ALL' || o.status === ui.orderFilter);
+      downloadExcel(list.map(o => {
+        const parts = String(o.address || '').split(', ');
+        const [upazila = '', district = '', division = ''] = parts.length >= 4 ? parts.splice(-3) : [];
+        return { 'Order ID': o.id, 'Date & Time': new Date(o.createdAt).toLocaleString('en-GB'), 'Customer Name': o.customerName,
+          'Phone': o.phone, 'WhatsApp': o.whatsapp, 'Address': parts.join(', '), 'Upazila': upazila, 'District': district, 'Division': division,
+          'Delivery Area': o.zone === 'INSIDE_DHAKA' ? 'Inside Dhaka' : o.zone ? 'Outside Dhaka' : '',
+          'Products (Color / Size x Qty)': o.items.map(i => `${i.name} (${i.color} / ${i.size}) x${i.qty}`).join('; '),
+          'Total Qty': o.items.reduce((t, i) => t + Number(i.qty), 0), 'Subtotal': Number(o.subtotal), 'Delivery': Number(o.delivery),
+          'Total': Number(o.total), 'Payment': o.paymentMethod, 'Transaction ID': o.txId || '', 'Customer Note': o.note || '', 'Status': o.status };
+      }), 'Orders', 'rizqkor-orders');
+    }
     function calcFinancials() {
       const active = db.orders.filter(o => o.status !== 'CANCELLED' && o.status !== 'RETURNED');
       let totalSales = 0, cogs = 0;
@@ -732,7 +774,7 @@
     // ---------- RENDER STORE & ADMIN ----------
     function renderProductCardsHtml(animate = true) {
       const q = ui.search.trim();
-      const filtered = db.products.filter(p => (q ? true : (ui.category === 'ALL' || p.category === ui.category)) && matchProductQuery(p, q));
+      const filtered = db.products.filter(p => (q ? true : inCategory(p, ui.category)) && matchProductQuery(p, q));
       if (!filtered.length) return `<div class="col-span-full py-16 text-center text-stone-500">No products found for "${esc(q)}".</div>`;
       return filtered.map((p, idx) => {
         const v0 = p.variants[0] || { price: 0, discountPrice: null, stock: 0 };
@@ -760,9 +802,19 @@
       }).join('');
     }
 
+    const GROUPS = {
+      Clothing: ['Shirts', 'T-Shirts', 'Pants', 'Jeans', 'Trousers', 'Other Clothing'],
+      Shoes: ['Shoes'], Watch: ['Watch'], Jewellery: ['Jewellery'], Bag: ['Bag'], Others: ['Accessories', 'Others']
+    };
+    const inCategory = (p, c) => c === 'ALL' || p.category === c || Boolean(GROUPS[c]?.includes(p.category));
+    const categoryOptions = current => Object.entries(GROUPS).map(([g, list]) =>
+      `<optgroup label="${g}">${list.map(c => `<option ${current === c ? 'selected' : ''}>${c}</option>`).join('')}</optgroup>`).join('');
+
     function renderStorefront() {
       const s = db.settings;
-      const cats = ['ALL', 'Shirts', 'T-Shirts', 'Pants', 'Jeans', 'Trousers'];
+      const cats = ['ALL', ...Object.keys(GROUPS)];
+      const clothingOpen = inCategory({ category: ui.category }, 'Clothing') && ui.category !== 'ALL';
+      const subCats = ['ALL', 'Clothing', ...(clothingOpen ? GROUPS.Clothing : []), ...Object.keys(GROUPS).slice(1)];
       const cartCount = ui.cart.reduce((sum, i) => sum + i.qty, 0);
       const waUrl = `https://wa.me/${(s.whatsappNumber || '').replace(/\D/g, '')}?text=${encodeURIComponent(`Assalamu Alaikum ${s.storeName}, I want to inquire about your products.`)}`;
       return `
@@ -800,14 +852,14 @@
         <div class="md:hidden px-4 pt-6 space-y-3">
           <input type="text" value="${esc(ui.search)}" oninput="handleSearchInput(this.value)" placeholder="Search shirts, pants, jeans..." class="w-full px-3 py-2 text-sm bg-white border border-stone-300 rounded-sm" />
           <div class="flex gap-2 overflow-x-auto pb-1">
-            ${cats.map(c => `<button onclick="setCategory('${c}',false)" class="px-3 py-1.5 text-xs whitespace-nowrap border ${ui.category===c?'bg-[#1A1A1A] text-white border-[#1A1A1A]':'bg-white border-stone-300'}">${c==='ALL'?'All':esc(c)}</button>`).join('')}
+            ${subCats.map(c => `<button onclick="setCategory('${c}',false)" class="px-3 py-1.5 text-xs whitespace-nowrap border ${ui.category===c?'bg-[#1A1A1A] text-white border-[#1A1A1A]':'bg-white border-stone-300'}">${c==='ALL'?'All':esc(c)}</button>`).join('')}
           </div>
         </div>
 
         <main id="catalog" class="max-w-7xl mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 lg:grid-cols-5 gap-8">
           <aside class="hidden lg:block space-y-3">
             <h2 class="font-serif-brand text-2xl mb-4">Shop by Category</h2>
-            ${cats.map(c => `<button onclick="setCategory('${c}',false)" class="block text-left text-sm ${ui.category===c&&!ui.search?'font-semibold underline underline-offset-4':'text-stone-500 hover:text-black'}">${c==='ALL'?'View All Products':esc(c)}</button>`).join('')}
+            ${subCats.map(c => `<button onclick="setCategory('${c}',false)" class="block text-left text-sm ${ui.category===c&&!ui.search?'font-semibold underline underline-offset-4':'text-stone-500 hover:text-black'}">${c==='ALL'?'View All Products':esc(c)}</button>`).join('')}
             <div class="pt-6 border-t border-stone-200 text-xs text-stone-500 space-y-1.5">
               <p class="font-semibold text-stone-800">Delivery Rates</p>
               <p>Inside Dhaka: ${money(s.insideDhakaCharge)}</p>
@@ -851,13 +903,13 @@
 
     function renderAdmin() {
       const fin = calcFinancials();
-      const tabs = [['DASHBOARD','Dashboard'],['ORDERS',`Orders (${db.orders.length})`],['PRODUCTS',`Products (${db.products.length})`],['EXPENSES','Expenses'],['SETTINGS','Store Settings']];
+      const tabs = [['DASHBOARD','Dashboard'],['ORDERS',`Orders (${db.orders.length})`],['PRODUCTS',`Products (${db.products.length})`],['STOCK','Stock Report'],['SETTINGS','Store Settings']];
       let content = '';
       if (ui.adminTab === 'DASHBOARD') {
         const cards = [
           ['Total Sales', money(fin.totalSales), 'bg-emerald-50 text-emerald-900'], ['Cost of Goods (COGS)', money(fin.cogs), 'bg-slate-100 text-slate-900'],
-          ['Gross Profit', money(fin.grossProfit), 'bg-sky-50 text-sky-900'], ['Operating Expenses', money(fin.totalExpenses), 'bg-amber-50 text-amber-900'],
-          ['Net Profit', money(fin.netProfit), 'bg-indigo-50 text-indigo-900'], ['Inventory Value', money(fin.inventoryValue), 'bg-teal-50 text-teal-900'],
+          ['Gross Profit', money(fin.grossProfit), 'bg-sky-50 text-sky-900'],
+          ['Inventory Value', money(fin.inventoryValue), 'bg-teal-50 text-teal-900'],
           ['Low Stock (<5)', fin.lowStockCount, 'bg-rose-50 text-rose-900'], ['Total Orders', db.orders.length, 'bg-purple-50 text-purple-900']
         ];
         content = `
@@ -877,6 +929,7 @@
             <div class="flex flex-wrap justify-between items-center gap-3">
               <h2 class="font-semibold text-lg">Order Management</h2>
               <button type="button" onclick="refreshAdmin(true)" class="border rounded-lg px-3 py-1.5 text-sm">Refresh</button>
+              <button type="button" onclick="downloadOrders()" class="bg-emerald-600 text-white rounded-lg px-3 py-1.5 text-sm">Download Excel</button>
               <select onchange="ui.orderFilter=this.value;render()" class="border rounded-lg px-3 py-1.5 text-sm">
                 ${['ALL','PENDING','CONFIRMED','PROCESSING','SHIPPED','DELIVERED','CANCELLED','RETURNED'].map(st => `<option value="${st}" ${ui.orderFilter===st?'selected':''}>${st}</option>`).join('')}
               </select>
@@ -908,7 +961,7 @@
               <input required name="name" placeholder="Product Name" class="w-full border rounded px-3 py-2" />
               <div class="grid grid-cols-2 gap-2">
                 <input required name="sku" placeholder="SKU (e.g. SH-09)" class="border rounded px-3 py-2" />
-                <select name="category" class="border rounded px-3 py-2"><option>Shirts</option><option>T-Shirts</option><option>Pants</option><option>Jeans</option><option>Trousers</option></select>
+                <select name="category" class="border rounded px-3 py-2">${categoryOptions()}</select>
               </div>
               <div class="space-y-1.5">
                 <input id="newProdImgUrl" name="imageUrl" placeholder="Photo URL (https://...) OR upload below" class="w-full border rounded px-3 py-2 text-xs" />
@@ -922,7 +975,7 @@
               <div class="grid grid-cols-3 gap-2">
                 <input name="vColor" value="Black" placeholder="Color" class="border rounded px-2 py-1.5" />
                 <input name="vHex" type="color" value="#1A1A1A" class="border rounded h-9 w-full" />
-                <select name="vSize" class="border rounded px-2 py-1.5"><option>S</option><option selected>M</option><option>L</option><option>XL</option><option>XXL</option></select>
+                <input required name="vSize" list="sizeList" placeholder="Size (M / 30 / Free)" oninput="cleanSize(this)" class="border rounded px-2 py-1.5 min-w-0" />
               </div>
               <div class="grid grid-cols-2 gap-2">
                 <input required type="number" name="vCost" placeholder="Purchase Cost (৳)" class="border rounded px-2 py-1.5" />
@@ -960,7 +1013,7 @@
                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                           <input required name="name" value="${esc(p.name)}" class="border bg-white rounded px-2 py-1.5" />
                           <input required name="sku" value="${esc(p.sku)}" class="border bg-white rounded px-2 py-1.5" />
-                          <select name="category" class="border bg-white rounded px-2 py-1.5">${['Shirts','T-Shirts','Pants','Jeans','Trousers'].map(c => `<option ${p.category===c?'selected':''}>${c}</option>`).join('')}</select>
+                          <select name="category" class="border bg-white rounded px-2 py-1.5">${categoryOptions(p.category)}</select>
                         </div>
                         <div class="flex flex-wrap gap-2 items-center">
                           <input id="editProdImg_${p.id}" name="imageUrl" value="${esc(p.image)}" placeholder="Image URL" class="flex-1 border bg-white rounded px-2 py-1.5" />
@@ -981,7 +1034,7 @@
                           ${p.variants.map(v => ui.editingVariantId === v.id ? `
                             <tr class="bg-blue-50/50">
                               <td class="py-1.5"><input id="ev_color_${v.id}" value="${esc(v.color)}" class="border rounded px-1.5 py-1 w-20 bg-white" /></td>
-                              <td><select id="ev_size_${v.id}" class="border rounded px-1 py-1 bg-white">${['S','M','L','XL','XXL'].map(sz => `<option ${v.size===sz?'selected':''}>${sz}</option>`).join('')}</select></td>
+                              <td><input id="ev_size_${v.id}" list="sizeList" value="${esc(v.size)}" oninput="cleanSize(this)" class="border rounded px-1 py-1 bg-white w-16" /></td>
                               <td><input id="ev_cost_${v.id}" type="number" value="${v.cost}" class="border rounded px-1.5 py-1 w-16 bg-white" /></td>
                               <td><input id="ev_price_${v.id}" type="number" value="${v.price}" class="border rounded px-1.5 py-1 w-16 bg-white" /></td>
                               <td><input id="ev_disc_${v.id}" type="number" value="${v.discountPrice ?? ''}" class="border rounded px-1.5 py-1 w-16 bg-white" /></td>
@@ -992,7 +1045,7 @@
                               </td>
                             </tr>` : `
                             <tr>
-                              <td class="py-1.5">${esc(v.color)}</td><td><strong>${v.size}</strong></td><td>${money(v.cost)}</td><td>${money(v.price)}</td>
+                              <td class="py-1.5">${esc(v.color)}</td><td><strong>${esc(v.size)}</strong></td><td>${money(v.cost)}</td><td>${money(v.price)}</td>
                               <td>${v.discountPrice ? money(v.discountPrice) : '-'}</td>
                               <td class="${v.stock < 5 ? 'text-rose-600 font-bold' : ''}">${v.stock}</td>
                               <td class="space-x-1.5 whitespace-nowrap">
@@ -1008,7 +1061,7 @@
                     <form onsubmit="addVariantToProduct('${p.id}',event)" class="flex flex-wrap gap-2 pt-2 border-t text-xs">
                       <input required name="color" placeholder="Color" class="border rounded px-2 py-1 w-20" />
                       <input name="colorHex" type="color" value="#1A1A1A" class="border rounded h-7 w-8" />
-                      <select name="size" class="border rounded px-2 py-1"><option>S</option><option>M</option><option>L</option><option>XL</option><option>XXL</option></select>
+                      <input required name="size" list="sizeList" placeholder="Size" oninput="cleanSize(this)" class="border rounded px-2 py-1 w-20" />
                       <input required type="number" name="cost" placeholder="Cost" class="border rounded px-2 py-1 w-16" />
                       <input required type="number" name="price" placeholder="Price" class="border rounded px-2 py-1 w-16" />
                       <input type="number" name="discountPrice" placeholder="Disc" class="border rounded px-2 py-1 w-16" />
@@ -1018,6 +1071,21 @@
                   </div>`).join('')}
               </div>
             </div>
+          </div>`;
+      } else if (ui.adminTab === 'STOCK') {
+        const rows = stockRows();
+        const sum = k => rows.reduce((t, r) => t + r[k], 0);
+        content = `
+          <div class="bg-white p-6 rounded-xl border space-y-4">
+            <div class="flex flex-wrap justify-between items-center gap-3">
+              <h2 class="font-semibold text-lg">Stock Report</h2>
+              <button type="button" onclick="downloadStock()" class="bg-emerald-600 text-white rounded-lg px-3 py-1.5 text-sm">Download Excel</button>
+            </div>
+            <p class="text-sm">Total Stock: <strong>${sum('Stock Qty')}</strong> | Sold: <strong>${sum('Sold Qty')}</strong> | Stock Value (Cost): <strong>${money(sum('Stock Value (Cost)'))}</strong> | Stock Value (Sale): <strong>${money(sum('Stock Value (Sale)'))}</strong></p>
+            ${rows.length ? `<div class="overflow-auto border rounded-lg" style="max-height:70vh"><table class="text-xs border-collapse whitespace-nowrap text-left w-full">
+              <thead><tr>${Object.keys(rows[0]).map(h => `<th class="border px-3 py-2 bg-slate-100 sticky top-0">${h}</th>`).join('')}</tr></thead>
+              <tbody>${rows.map(r => `<tr class="${r.Status === 'In Stock' ? '' : 'bg-rose-50'}">${Object.values(r).map(c => `<td class="border px-3 py-2">${esc(String(c))}</td>`).join('')}</tr>`).join('')}</tbody>
+            </table></div>` : `<p class="text-sm text-slate-500">No products yet.</p>`}
           </div>`;
       } else if (ui.adminTab === 'EXPENSES') {
         content = `
