@@ -216,6 +216,36 @@
       r.readAsDataURL(file);
     }
 
+    // Banner er chhobi 5 second por por bodlay
+    let heroIndex = 0;
+    const heroList = s => String(s.heroImage || '').split(/\s+/).filter(Boolean);
+    setInterval(() => {
+      const slides = document.querySelectorAll('.hero-slide');
+      if (slides.length < 2) return;
+      heroIndex = (heroIndex + 1) % slides.length;
+      slides.forEach((el, n) => { el.style.opacity = n === heroIndex ? 0.75 : 0; });
+    }, 5000);
+    function addHeroImage(input) {
+      const file = input.files?.[0];
+      if (!file) return;
+      const r = new FileReader();
+      r.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const scale = Math.min(1, 1400 / img.width);
+          const c = document.createElement('canvas');
+          c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          const box = document.getElementById('heroImagesBox');
+          box.value = (box.value.trim() + '\n' + c.toDataURL('image/jpeg', 0.7)).trim();
+          input.value = '';
+          alert('Chhobi jog hoyeche. Ekhon Save Settings din.');
+        };
+        img.src = r.result;
+      };
+      r.readAsDataURL(file);
+    }
+
     function goToStore() {
       ui.mode = 'STORE';
       if (!ui.adminAuthed) loadStore();
@@ -839,7 +869,7 @@
         </header>
 
         <section class="relative h-[440px] sm:h-[520px] bg-stone-900 text-white overflow-hidden">
-          <img src="${esc(s.heroImage)}" onerror="fallbackImg(this)" class="absolute inset-0 w-full h-full object-cover opacity-75" />
+          ${heroList(s).map((src, n, all) => `<img src="${esc(src)}" onerror="fallbackImg(this)" style="transition:opacity 1.2s;opacity:${n === heroIndex % all.length ? 0.75 : 0}" class="hero-slide absolute inset-0 w-full h-full object-cover" />`).join('')}
           <div class="absolute inset-0 bg-gradient-to-r from-black/70 via-black/40 to-transparent"></div>
           <div class="relative z-10 max-w-7xl mx-auto h-full px-6 flex flex-col justify-center">
             <span class="text-xs uppercase tracking-[0.25em] text-stone-200 mb-3 anim-fade-up">Bangladesh Collection</span>
@@ -1116,7 +1146,7 @@
               <div class="sm:col-span-2"><label class="text-xs font-semibold">Announcement Bar</label><input name="announcement" value="${esc(s.announcement)}" class="w-full border rounded p-2 mt-1" /></div>
               <div class="sm:col-span-2"><label class="text-xs font-semibold">Hero Title</label><input name="heroTitle" value="${esc(s.heroTitle)}" class="w-full border rounded p-2 mt-1" /></div>
               <div class="sm:col-span-2"><label class="text-xs font-semibold">Hero Subtitle</label><input name="heroSubtitle" value="${esc(s.heroSubtitle)}" class="w-full border rounded p-2 mt-1" /></div>
-              <div class="sm:col-span-2"><label class="text-xs font-semibold">Hero Image URL</label><input name="heroImage" value="${esc(s.heroImage)}" class="w-full border rounded p-2 mt-1" /></div>
+              <div class="sm:col-span-2"><label class="text-xs font-semibold">Banner Images (prottek line e ek ta chhobi)</label><textarea id="heroImagesBox" name="heroImage" rows="4" wrap="off" class="w-full border rounded p-2 mt-1 text-xs">${esc(s.heroImage)}</textarea><label class="inline-block text-xs bg-slate-100 border px-3 py-1.5 rounded cursor-pointer">+ Device theke chhobi jog korun <input type="file" accept="image/*" onchange="addHeroImage(this)" class="hidden" /></label></div>
               <div class="sm:col-span-2"><label class="text-xs font-semibold">Business Address</label><input name="address" value="${esc(s.address)}" class="w-full border rounded p-2 mt-1" /></div>
               <div><label class="text-xs font-semibold">Inside Dhaka (৳)</label><input type="number" name="insideDhakaCharge" value="${s.insideDhakaCharge}" class="w-full border rounded p-2 mt-1" /></div>
               <div><label class="text-xs font-semibold">Outside Dhaka (৳)</label><input type="number" name="outsideDhakaCharge" value="${s.outsideDhakaCharge}" class="w-full border rounded p-2 mt-1" /></div>
