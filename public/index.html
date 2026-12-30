@@ -340,8 +340,9 @@
       if (!p || !p.variants.length) return;
       ui.activeProductId = id;
       ui.productMediaTab = 'PHOTO';
-      ui.selectedColor = p.variants[0].color;
-      ui.selectedSize = p.variants[0].size;
+      const first = p.variants.find(v => v.stock > 0) || p.variants[0];
+      ui.selectedColor = first.color;
+      ui.selectedSize = first.size;
       ui.selectedQty = 1;
       document.getElementById('modalRoot').innerHTML = `
         <div class="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onclick="if(event.target===this)closeModal()">
@@ -355,7 +356,7 @@
       const p = db.products.find(x => x.id === ui.activeProductId);
       if (!box || !p) return;
       const colors = [...new Map(p.variants.map(v => [v.color, v.colorHex])).entries()];
-      const sizesForColor = p.variants.filter(v => v.color === ui.selectedColor);
+      const sizesForColor = p.variants.filter(v => v.color === ui.selectedColor).sort((a, b) => Number(a.size) - Number(b.size) || 0);
       const activeVar = p.variants.find(v => v.color === ui.selectedColor && v.size === ui.selectedSize);
       const effectivePrice = activeVar ? (activeVar.discountPrice || activeVar.price) : 0;
       const hasVideo = Boolean(p.videoUrl && p.videoUrl.trim());
@@ -399,7 +400,7 @@
                   ${sizesForColor.map(v => `
                     <button type="button" onclick="selectSize('${v.size}')" ${v.stock===0?'disabled':''}
                       class="px-3.5 py-1.5 text-xs border ${ui.selectedSize===v.size?'bg-[#1A1A1A] text-white border-[#1A1A1A]':'border-stone-300'} ${v.stock===0?'opacity-40 line-through cursor-not-allowed':''}">
-                      ${v.size} (${v.stock})
+                      ${esc(v.size)} (${v.stock > 0 ? v.stock + ' in stock' : 'Stock Out'})
                     </button>`).join('')}
                 </div>
                 <p class="text-xs mt-2 ${activeVar && activeVar.stock > 0 ? 'text-emerald-700' : 'text-rose-600'}">
@@ -427,7 +428,7 @@
       const p = db.products.find(x => x.id === ui.activeProductId);
       if (!p) return;
       ui.selectedColor = color;
-      const m = p.variants.find(v => v.color === color && v.size === ui.selectedSize) || p.variants.find(v => v.color === color);
+      const m = p.variants.find(v => v.color === color && v.size === ui.selectedSize && v.stock > 0) || p.variants.find(v => v.color === color && v.stock > 0) || p.variants.find(v => v.color === color);
       if (m) ui.selectedSize = m.size;
       ui.selectedQty = 1;
       refreshProductModalInner(); // No blink!
@@ -786,10 +787,15 @@
       const p = db.products.find(x => x.id === productId);
       if (!p) return;
       const f = new FormData(e.target);
-      p.variants.push({
-        id: 'v_' + Date.now(), color: f.get('color').trim(), colorHex: f.get('colorHex') || '#1A1A1A',
-        size: f.get('size'), cost: Number(f.get('cost')), price: Number(f.get('price')),
-        discountPrice: f.get('discountPrice') ? Number(f.get('discountPrice')) : null, stock: Number(f.get('stock'))
+      const entries = f.get('sizes').split(',').map(x => x.trim()).filter(Boolean).map(x => x.split('=').map(y => y.trim()));
+      if (!entries.length || entries.some(([size, qty]) => !size || !/^\d+$/.test(qty || ''))) return alert('Size=Quantity evabe likhun. Jemon: 28=10, 29=5, 30=0');
+      const color = f.get('color').trim();
+      entries.forEach(([size, qty], n) => {
+        const data = { cost: Number(f.get('cost')), price: Number(f.get('price')),
+          discountPrice: f.get('discountPrice') ? Number(f.get('discountPrice')) : null, stock: Number(qty) };
+        const old = p.variants.find(v => v.color.toLowerCase() === color.toLowerCase() && String(v.size).toLowerCase() === size.toLowerCase());
+        if (old) Object.assign(old, data);
+        else p.variants.push({ id: 'v_' + Date.now() + '_' + n, color, colorHex: f.get('colorHex') || '#1A1A1A', size, ...data });
       });
       saveDb(); render();
     }
@@ -1124,11 +1130,10 @@
                     <form onsubmit="addVariantToProduct('${p.id}',event)" class="flex flex-wrap gap-2 pt-2 border-t text-xs">
                       <input required name="color" placeholder="Color" class="border rounded px-2 py-1 w-20" />
                       <input name="colorHex" type="color" value="#1A1A1A" class="border rounded h-7 w-8" />
-                      <input required name="size" list="sizeList" placeholder="Size" oninput="cleanSize(this)" class="border rounded px-2 py-1 w-20" />
+                      <input required name="sizes" placeholder="28=10, 29=5, 30=0" oninput="cleanSize(this)" class="border rounded px-2 py-1 w-44" />
                       <input required type="number" name="cost" placeholder="Cost" class="border rounded px-2 py-1 w-16" />
                       <input required type="number" name="price" placeholder="Price" class="border rounded px-2 py-1 w-16" />
                       <input type="number" name="discountPrice" placeholder="Disc" class="border rounded px-2 py-1 w-16" />
-                      <input required type="number" name="stock" placeholder="Qty" class="border rounded px-2 py-1 w-14" />
                       <button type="submit" class="bg-slate-800 text-white px-3 py-1 rounded">+ Add Size/Color</button>
                     </form>
                   </div>`).join('')}
