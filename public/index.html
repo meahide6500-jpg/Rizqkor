@@ -145,6 +145,63 @@
         else { applyPublic(data); storeState = 'READY'; }
       } catch { if (storeState !== 'READY') storeState = 'ERROR'; }
       if (ui.mode === 'STORE') render();
+      if (storeState === 'READY' && deepLink && ui.mode === 'STORE') {
+        const id = deepLink; deepLink = null;
+        if (db.products.some(p => p.id === id)) openProduct(id);
+      }
+    }
+    let deepLink = new URLSearchParams(location.search).get('p');
+    async function copyProductLink(id) {
+      const link = `${location.origin}/p/${encodeURIComponent(id)}`;
+      try { await navigator.clipboard.writeText(link); alert('Link copy hoyeche:\n' + link); }
+      catch { prompt('Ei link ta copy korun:', link); }
+    }
+    function addProductPhotos(productId, input) {
+      const files = [...input.files];
+      const color = document.getElementById('photoColor_' + productId).value;
+      if (!files.length) return;
+      input.disabled = true;
+      (async () => {
+        const urls = [];
+        try {
+          for (const file of files) {
+            const bmp = await createImageBitmap(file);
+            const k = Math.min(1, 900 / bmp.width);
+            const c = document.createElement('canvas');
+            c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+            c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+            const r = await api({ action: 'upload', pass: ui.adminPass, data: c.toDataURL('image/jpeg', 0.75) });
+            if (!r.ok) throw new Error(r.error);
+            urls.push(r.url);
+          }
+        } catch (err) { alert('Chhobi upload hoyni: ' + err.message); }
+        input.disabled = false;
+        const p = db.products.find(x => x.id === productId);
+        if (!p || !urls.length) return;
+        p.images = [...(p.images || []), ...urls.map(url => ({ url, color }))];
+        saveDb(); render();
+      })();
+    }
+    function removeProductPhoto(productId, n) {
+      const p = db.products.find(x => x.id === productId);
+      if (!p || !confirm('Ei chhobi ta muche felben?')) return;
+      p.images.splice(n, 1); saveDb(); render();
+    }
+    function setCoverColor(productId, color) {
+      const p = db.products.find(x => x.id === productId);
+      if (p) { p.imageColor = color; saveDb(); render(); }
+    }
+    function photoManager(p) {
+      const colors = [...new Set(p.variants.map(v => v.color))];
+      const options = current => `<option value="">Color nai</option>${colors.map(c => `<option value="${esc(c)}" ${c === current ? 'selected' : ''}>${esc(c)}</option>`).join('')}`;
+      return `<div class="border-t pt-2 text-xs space-y-2">
+        <div class="flex flex-wrap items-center gap-2"><strong>Chhobi:</strong>
+          <span>Main chhobir color</span><select onchange="setCoverColor('${p.id}', this.value)" class="border rounded px-2 py-1">${options(p.imageColor)}</select>
+          <span>| Notun chhobir color</span><select id="photoColor_${p.id}" class="border rounded px-2 py-1">${options()}</select>
+          <label class="bg-emerald-600 text-white px-3 py-1 rounded cursor-pointer">+ Aro chhobi<input type="file" accept="image/*" multiple onchange="addProductPhotos('${p.id}', this)" class="hidden" /></label>
+        </div>
+        <div class="flex flex-wrap gap-2">${(p.images || []).map((x, n) => `<div class="text-center"><img src="${esc(x.url)}" class="w-14 h-16 object-cover rounded border" /><div>${esc(x.color || '-')}</div><button type="button" onclick="removeProductPhoto('${p.id}', ${n})" class="text-rose-600">Del</button></div>`).join('')}</div>
+      </div>`;
     }
     function applyPublic(data) {
       if (ui.adminAuthed) return;
@@ -335,6 +392,43 @@
     }
 
     // ---------- PRODUCT MODAL (Zero blink on size/color/qty clicks) ----------
+    let galleryIndex = 0, dragX = null;
+    const gallery = p => [{ url: p.image, color: p.imageColor || '' }, ...(p.images || [])];
+    function galleryHtml(p) {
+      const list = gallery(p);
+      galleryIndex = Math.min(galleryIndex, list.length - 1);
+      const arrow = (step, side, sign) => `<button type="button" onclick="showPhoto(galleryIndex + ${step})" class="absolute ${side} top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 shadow text-xl">${sign}</button>`;
+      return `<div class="relative w-full h-full select-none" style="touch-action:pan-y" onpointerdown="dragX=event.clientX" onpointerup="endDrag(event)">
+        <img src="${esc(list[galleryIndex].url)}" onerror="fallbackImg(this)" draggable="false" class="w-full h-full object-cover" />
+        ${list.length > 1 ? arrow(-1, 'left-2', '&#8249;') + arrow(1, 'right-2', '&#8250;') + `<span class="absolute bottom-2 right-2 bg-black/60 text-white text-xs px-2 py-0.5 rounded">${galleryIndex + 1} / ${list.length}</span>` : ''}
+      </div>`;
+    }
+    function thumbsHtml(p) {
+      const list = gallery(p);
+      return list.length < 2 ? '' : `<div class="flex gap-2 overflow-x-auto p-2 bg-white">${list.map((x, n) =>
+        `<img src="${esc(x.url)}" onerror="fallbackImg(this)" onclick="showPhoto(${n})" class="w-12 h-16 object-cover cursor-pointer shrink-0 border-2 ${n === galleryIndex ? 'border-black' : 'border-transparent'}" />`).join('')}</div>`;
+    }
+    function showPhoto(n) {
+      const p = db.products.find(x => x.id === ui.activeProductId);
+      if (!p) return;
+      const list = gallery(p);
+      galleryIndex = (n + list.length) % list.length;
+      const color = list[galleryIndex].color;
+      if (color && color !== ui.selectedColor && p.variants.some(v => v.color === color)) pickColor(p, color);
+      refreshProductModalInner();
+    }
+    function endDrag(e) {
+      if (dragX === null) return;
+      const d = e.clientX - dragX; dragX = null;
+      if (Math.abs(d) > 40) showPhoto(galleryIndex + (d < 0 ? 1 : -1));
+    }
+    function pickColor(p, color) {
+      ui.selectedColor = color;
+      const m = p.variants.find(v => v.color === color && v.size === ui.selectedSize && v.stock > 0) || p.variants.find(v => v.color === color && v.stock > 0) || p.variants.find(v => v.color === color);
+      if (m) ui.selectedSize = m.size;
+      ui.selectedQty = 1;
+    }
+
     function openProduct(id) {
       const p = db.products.find(x => x.id === id);
       if (!p || !p.variants.length) return;
@@ -342,6 +436,7 @@
       ui.productMediaTab = 'PHOTO';
       const first = p.variants.find(v => v.stock > 0) || p.variants[0];
       ui.selectedColor = first.color;
+      galleryIndex = Math.max(0, gallery(p).findIndex(x => x.color === first.color));
       ui.selectedSize = first.size;
       ui.selectedQty = 1;
       document.getElementById('modalRoot').innerHTML = `
@@ -365,8 +460,9 @@
         <div class="grid grid-cols-1 md:grid-cols-2">
           <div class="bg-stone-100 flex flex-col">
             <div class="aspect-[3/4] w-full flex-1 bg-stone-100 overflow-hidden">
-              ${ui.productMediaTab === 'VIDEO' && hasVideo ? renderVideoHtml(p.videoUrl) : `<img src="${esc(p.image)}" onerror="fallbackImg(this)" class="w-full h-full object-cover" />`}
+              ${ui.productMediaTab === 'VIDEO' && hasVideo ? renderVideoHtml(p.videoUrl) : galleryHtml(p)}
             </div>
+            ${ui.productMediaTab === 'VIDEO' && hasVideo ? '' : thumbsHtml(p)}
             ${hasVideo ? `
               <div class="grid grid-cols-2 border-t bg-white text-xs font-medium">
                 <button type="button" onclick="ui.productMediaTab='PHOTO';refreshProductModalInner()" class="py-2.5 ${ui.productMediaTab==='PHOTO'?'bg-[#1A1A1A] text-white':'hover:bg-stone-100'}">Photo</button>
@@ -427,11 +523,10 @@
     function selectColor(color) {
       const p = db.products.find(x => x.id === ui.activeProductId);
       if (!p) return;
-      ui.selectedColor = color;
-      const m = p.variants.find(v => v.color === color && v.size === ui.selectedSize && v.stock > 0) || p.variants.find(v => v.color === color && v.stock > 0) || p.variants.find(v => v.color === color);
-      if (m) ui.selectedSize = m.size;
-      ui.selectedQty = 1;
-      refreshProductModalInner(); // No blink!
+      pickColor(p, color);
+      const n = gallery(p).findIndex(x => x.color === color);
+      if (n >= 0) galleryIndex = n;
+      refreshProductModalInner();
     }
     function selectSize(size) { ui.selectedSize = size; ui.selectedQty = 1; refreshProductModalInner(); }
     function changeModalQty(delta, maxStock) {
@@ -1072,6 +1167,7 @@
                         </div>
                       </div>
                       <div class="flex gap-3 text-xs">
+                        <button type="button" onclick="copyProductLink('${p.id}')" class="text-emerald-700 hover:underline font-medium">Copy Link</button>
                         <button onclick="ui.editingProductId=(ui.editingProductId==='${p.id}'?null:'${p.id}');render()" class="text-blue-600 hover:underline font-medium">Edit Product</button>
                         <button onclick="deleteProduct('${p.id}')" class="text-rose-600 hover:underline">Delete</button>
                       </div>
@@ -1127,6 +1223,7 @@
                         </tbody>
                       </table>
                     </div>
+                    ${photoManager(p)}
                     <form onsubmit="addVariantToProduct('${p.id}',event)" class="flex flex-wrap gap-2 pt-2 border-t text-xs">
                       <input required name="color" placeholder="Color" class="border rounded px-2 py-1 w-20" />
                       <input name="colorHex" type="color" value="#1A1A1A" class="border rounded h-7 w-8" />
