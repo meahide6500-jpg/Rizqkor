@@ -1,11 +1,42 @@
 import { getStore } from '@netlify/blobs';
 
-export const config = { path: '/api' };
+export const config = { path: ['/api', '/p/:id'] };
+const safe = v => String(v || '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const image = dataUrl => {
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(dataUrl || '');
+  return m ? new Response(Buffer.from(m[2], 'base64'), { headers: { 'Content-Type': m[1], 'Cache-Control': 'public, max-age=86400' } }) : new Response('Not found', { status: 404 });
+};
+
+// Prottek product er link: Facebook e oi product er naam o chhobi dekhay, tarpor website e niye jay
+async function productPage(url, store) {
+  const db = await store.get('db', { type: 'json' });
+  const id = decodeURIComponent(url.pathname.slice(3));
+  const p = db && db.products.find(x => x.id === id);
+  if (!p) return Response.redirect(url.origin + '/', 302);
+  const photo = String(p.image).startsWith('data:') ? `/api?photo=${encodeURIComponent(p.id)}` : p.image;
+  const v = p.variants[0];
+  const title = `${p.name}${v ? ' - Tk ' + (v.discountPrice || v.price) : ''} | ${db.settings.storeName}`;
+  const target = `/?p=${encodeURIComponent(p.id)}`;
+  return new Response(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${safe(title)}</title>
+<meta property="og:type" content="website"><meta property="og:title" content="${safe(title)}">
+<meta property="og:description" content="${safe(p.description)}"><meta property="og:image" content="${safe(new URL(photo, url.origin).href)}">
+<meta property="og:url" content="${safe(url.origin + url.pathname)}">
+<script>location.replace(${JSON.stringify(target)} + location.hash)</script></head>
+<body><a href="${safe(target)}">${safe(p.name)}</a></body></html>`, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+}
 const json = o => new Response(JSON.stringify(o), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
 export default async (request) => {
   try {
     const store = getStore({ name: 'shop', consistency: 'strong' });
+    const url = new URL(request.url);
+    const images = () => getStore({ name: 'shop-images', consistency: 'strong' });
+    if (url.pathname.startsWith('/p/')) return await productPage(url, store);
+    if (url.searchParams.has('img')) return image(await images().get(url.searchParams.get('img')));
+    if (url.searchParams.has('photo')) {
+      const data = await store.get('db', { type: 'json' });
+      return image(data?.products.find(x => x.id === url.searchParams.get('photo'))?.image);
+    }
     const req = request.method === 'POST' ? await request.json() : null;
     const adminPass = process.env.ADMIN_PASS;
 
@@ -25,6 +56,12 @@ export default async (request) => {
       const pass = db ? db.settings.adminPass : adminPass;
       if (!pass) return json({ ok: false, error: 'Netlify te ADMIN_PASS set kora hoyni.' });
       if (req.pass !== pass) return json({ ok: false, error: 'Wrong password!' });
+      if (req.action === 'upload') {
+        if (!/^data:image\/jpeg;base64,/.test(req.data || '') || req.data.length > 2000000) return json({ ok: false, error: 'Chhobi ta onek boro ba thik na.' });
+        const id = crypto.randomUUID();
+        await images().set(id, req.data);
+        return json({ ok: true, url: `/api?img=${id}` });
+      }
       if (req.action === 'load') return json({ ok: true, db });
       if (req.action === 'save') {
         if (db && req.db.rev !== db.rev) return json({ ok: false, conflict: true, db });
