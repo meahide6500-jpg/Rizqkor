@@ -203,6 +203,43 @@
       const count = gallery(p).filter(x => x.color === color).length;
       return `<tr class="bg-slate-100 border-t-4 border-white"><td colspan="7" class="p-2">${photo ? `<img src="${esc(photo.url)}" onerror="fallbackImg(this)" class="w-12 h-14 object-cover rounded inline mr-2" />` : '<span class="text-slate-400 mr-2">chhobi nei</span>'}<strong>${esc(color)}</strong>${count > 1 ? ` <span class="text-slate-400">(${count} ta chhobi)</span>` : ''}</td></tr>`;
     }
+    // ---------- SAMPLE DOKAN (aka chhobi) ----------
+    const SHAPES = {
+      shirt: c => `<path d="M200 130 L250 115 Q300 160 350 115 L400 130 L490 220 L440 275 L405 245 L405 590 L195 590 L195 245 L160 275 L110 220Z" fill="${c}"/><path d="M300 150V590" stroke="#fff" stroke-opacity=".5" stroke-width="4"/><path d="M250 115L300 180L350 115" fill="none" stroke="#fff" stroke-width="10"/>`,
+      tee: c => `<path d="M210 140 Q300 205 390 140 L500 210 L455 300 L405 275 L405 580 L195 580 L195 275 L145 300 L100 210Z" fill="${c}"/>`,
+      pant: c => `<path d="M200 110H400L440 660H330L300 280L270 660H160Z" fill="${c}"/><path d="M200 150H400M300 150V280" stroke="#fff" stroke-opacity=".5" stroke-width="4"/>`,
+      shoe: c => `<path d="M90 420 Q100 320 190 315 L270 385 Q330 420 450 430 Q530 445 525 500 H90Z" fill="${c}"/><rect x="85" y="495" width="445" height="42" rx="20" fill="#d8d2c6"/><path d="M215 350L190 385M250 375L225 410M285 395L265 430" stroke="#fff" stroke-width="9"/>`,
+      watch: c => `<rect x="245" y="110" width="110" height="580" rx="40" fill="${c}"/><circle cx="300" cy="400" r="130" fill="#c9c9cf"/><circle cx="300" cy="400" r="105" fill="#fafafa"/><path d="M300 400V330M300 400L355 425" stroke="#222" stroke-width="10" stroke-linecap="round"/>`,
+      necklace: c => `<path d="M140 170 Q140 500 300 500 Q460 500 460 170" fill="none" stroke="${c}" stroke-width="16" stroke-dasharray="2 22" stroke-linecap="round"/><path d="M300 500L345 560L300 640L255 560Z" fill="${c}"/>`,
+      ring: c => `<circle cx="300" cy="450" r="130" fill="none" stroke="${c}" stroke-width="38"/><path d="M245 300L270 255H330L355 300L300 355Z" fill="#bfe6f2" stroke="${c}" stroke-width="8"/>`,
+      bag: c => `<path d="M220 300 Q220 160 300 160 Q380 160 380 300" fill="none" stroke="${c}" stroke-width="26"/><path d="M150 280H450L485 610H115Z" fill="${c}"/><rect x="270" y="330" width="60" height="38" rx="8" fill="#e8cf8a"/>`,
+      glass: c => `<g fill="#3a3f46" stroke="${c}" stroke-width="18"><rect x="100" y="340" width="175" height="120" rx="55"/><rect x="325" y="340" width="175" height="120" rx="55"/></g><path d="M275 380Q300 355 325 380M100 380L60 330M500 380L540 330" fill="none" stroke="${c}" stroke-width="16"/>`
+    };
+    const drawing = (shape, hex) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800" viewBox="0 0 600 800"><rect width="600" height="800" fill="#efece6"/><ellipse cx="300" cy="715" rx="180" ry="18" fill="#000" opacity=".08"/>${SHAPES[shape](hex)}</svg>`);
+    function loadSampleShop() {
+      if (!confirm('Ekhonkar SHOB product o chhobi muche sample product boshbe. Order o settings thakbe. Egiye jaben?')) return;
+      const list = [
+        ['Oxford Casual Shirt', 'Shirts', 'shirt', [['Blue', '#4a6fa5'], ['White', '#b9bec6']], 'M=8, L=6, XL=0', 850, 1450],
+        ['Cotton Round Neck Tee', 'T-Shirts', 'tee', [['Black', '#222222'], ['Maroon', '#7d2438']], 'M=15, L=10, XL=4', 420, 850],
+        ['Slim Fit Chino Pant', 'Pants', 'pant', [['Black', '#262626'], ['Khaki', '#a58d64']], '28=10, 29=5, 30=7, 32=0', 900, 1750],
+        ['Classic Sneaker', 'Shoes', 'shoe', [['Navy', '#23395d'], ['Red', '#a32e2e']], '39=4, 40=6, 41=3, 42=0', 1500, 2650],
+        ['Leather Strap Watch', 'Watch', 'watch', [['Brown', '#7a4a28'], ['Black', '#1e1e1e']], 'Free Size=12', 1100, 2200],
+        ['Pendant Necklace', 'Jewellery', 'necklace', [['Golden', '#b8912f'], ['Silver', '#9aa0a8']], 'Free Size=9', 500, 1150],
+        ['Stone Ring', 'Jewellery', 'ring', [['Golden', '#c19a3a']], '16=5, 17=5, 18=3', 300, 750],
+        ['Ladies Hand Bag', 'Bag', 'bag', [['Tan', '#b0703c'], ['Black', '#252525']], 'Free Size=8', 950, 1890],
+        ['UV Sunglasses', 'Accessories', 'glass', [['Black', '#151515']], 'Free Size=20', 250, 650]
+      ];
+      db.products = list.map(([name, category, shape, colors, sizes, cost, price], n) => ({
+        id: `s_${Date.now()}_${n}`, sku: `RZ-${101 + n}`, name, category, videoUrl: '', isSample: true,
+        description: 'Sample product. Chhobi o dam shudhu dekhanor jonno.',
+        image: drawing(shape, colors[0][1]), imageColor: colors[0][0],
+        images: colors.slice(1).map(([color, hex]) => ({ url: drawing(shape, hex), color })),
+        variants: colors.flatMap(([color, colorHex], c) => parseSizes(sizes).map(([size, qty], k) =>
+          ({ id: `sv_${Date.now()}_${n}_${c}_${k}`, color, colorHex, size, cost, price, discountPrice: null, stock: Number(qty) })))
+      }));
+      ui.cart = []; ui.editingProductId = null; ui.editingVariantId = null;
+      saveDb(); render();
+    }
     function orderItemLink(i) {
       return `${location.origin}/?p=${encodeURIComponent(i.productId)}&c=${encodeURIComponent(i.color)}`;
     }
@@ -1208,7 +1245,7 @@
             <div class="xl:col-span-2 bg-white p-5 rounded-xl border space-y-4">
               <div class="flex justify-between items-center">
                 <h2 class="font-semibold text-base">Catalog — Edit Prices, Costs, Sizes & Stock</h2>
-                <button onclick="clearSampleProducts()" class="text-xs text-rose-600 underline">Remove Sample Products</button>
+                <div class="flex gap-3 items-center"><button type="button" onclick="loadSampleShop()" class="text-xs bg-blue-600 text-white px-3 py-1.5 rounded">Sample Dokan Bosan</button><button onclick="clearSampleProducts()" class="text-xs text-rose-600 underline">Remove Sample Products</button></div>
               </div>
               <div class="space-y-4">
                 ${db.products.map(p => `
