@@ -147,7 +147,11 @@
       if (ui.mode === 'STORE') render();
       if (storeState === 'READY' && deepLink && ui.mode === 'STORE') {
         const id = deepLink; deepLink = null;
-        if (db.products.some(p => p.id === id)) openProduct(id);
+        if (db.products.some(p => p.id === id)) {
+          openProduct(id);
+          const color = new URLSearchParams(location.search).get('c');
+          if (db.products.find(p => p.id === id).variants.some(v => v.color === color)) selectColor(color);
+        }
       }
     }
     let deepLink = new URLSearchParams(location.search).get('p');
@@ -187,6 +191,19 @@
       if (!p || !confirm('Ei chhobi ta muche felben?')) return;
       p.images.splice(n, 1); saveDb(); render();
     }
+    function setPhotoColor(productId, n, color) {
+      const p = db.products.find(x => x.id === productId);
+      if (p) { p.images[n].color = color; saveDb(); render(); }
+    }
+    function orderItemLink(i) {
+      return `${location.origin}/?p=${encodeURIComponent(i.productId)}&c=${encodeURIComponent(i.color)}`;
+    }
+    function orderItemCell(i) {
+      const p = db.products.find(x => x.id === i.productId);
+      if (!p) return `${esc(i.name)} (muche fela hoyeche)`;
+      const photo = gallery(p).find(x => x.color === i.color)?.url || p.image;
+      return `<div class="flex items-center gap-2 mb-1"><a href="${esc(orderItemLink(i))}" target="_blank" rel="noopener"><img src="${esc(photo)}" onerror="fallbackImg(this)" class="w-14 h-16 object-cover rounded border" /></a><a href="${esc(orderItemLink(i))}" target="_blank" rel="noopener" class="text-blue-600 underline">${esc(i.color)} / ${esc(i.size)} x${i.qty}<br>Product dekhun</a></div>`;
+    }
     function setCoverColor(productId, color) {
       const p = db.products.find(x => x.id === productId);
       if (p) { p.imageColor = color; saveDb(); render(); }
@@ -200,7 +217,7 @@
           <span>| Notun chhobir color</span><select id="photoColor_${p.id}" class="border rounded px-2 py-1">${options()}</select>
           <label class="bg-emerald-600 text-white px-3 py-1 rounded cursor-pointer">+ Aro chhobi<input type="file" accept="image/*" multiple onchange="addProductPhotos('${p.id}', this)" class="hidden" /></label>
         </div>
-        <div class="flex flex-wrap gap-2">${(p.images || []).map((x, n) => `<div class="text-center"><img src="${esc(x.url)}" class="w-14 h-16 object-cover rounded border" /><div>${esc(x.color || '-')}</div><button type="button" onclick="removeProductPhoto('${p.id}', ${n})" class="text-rose-600">Del</button></div>`).join('')}</div>
+        <div class="flex flex-wrap gap-2">${(p.images || []).map((x, n) => `<div class="text-center"><img src="${esc(x.url)}" class="w-14 h-16 object-cover rounded border" /><div><select onchange="setPhotoColor('${p.id}', ${n}, this.value)" class="border rounded w-20">${options(x.color)}</select></div><button type="button" onclick="removeProductPhoto('${p.id}', ${n})" class="text-rose-600">Del</button></div>`).join('')}</div>
       </div>`;
     }
     function applyPublic(data) {
@@ -405,8 +422,12 @@
     }
     function thumbsHtml(p) {
       const list = gallery(p);
-      return list.length < 2 ? '' : `<div class="flex gap-2 overflow-x-auto p-2 bg-white">${list.map((x, n) =>
-        `<img src="${esc(x.url)}" onerror="fallbackImg(this)" onclick="showPhoto(${n})" class="w-12 h-16 object-cover cursor-pointer shrink-0 border-2 ${n === galleryIndex ? 'border-black' : 'border-transparent'}" />`).join('')}</div>`;
+      const noPhoto = [...new Map(p.variants.map(v => [v.color, v.colorHex])).entries()].filter(([c]) => !list.some(x => x.color === c));
+      if (list.length + noPhoto.length < 2) return '';
+      const label = t => `<span class="block text-[11px] text-center truncate">${esc(t)}</span>`;
+      return `<div class="bg-white p-2"><p class="text-xs font-semibold mb-1">Chhobi te click kore pochhonder color bachai korun</p><div class="flex gap-2 overflow-x-auto">${list.map((x, n) =>
+        `<button type="button" onclick="showPhoto(${n})" class="w-16 shrink-0"><img src="${esc(x.url)}" onerror="fallbackImg(this)" class="w-16 h-20 object-cover border-2 ${n === galleryIndex ? 'border-black' : 'border-transparent'}" />${label(x.color)}</button>`).join('')}${noPhoto.map(([c, hex]) =>
+        `<button type="button" onclick="selectColor('${esc(c)}')" class="w-16 shrink-0"><span style="background:${esc(hex)}" class="block w-16 h-20 border-2 ${c === ui.selectedColor ? 'border-black' : 'border-stone-200'}"></span>${label(c)}</button>`).join('')}</div></div>`;
     }
     function showPhoto(n) {
       const p = db.products.find(x => x.id === ui.activeProductId);
@@ -481,17 +502,8 @@
                 ${activeVar?.discountPrice ? `<span class="text-sm line-through text-stone-400">${money(activeVar.price)}</span>` : ''}
               </div>
               <p class="text-sm text-stone-600 mt-3">${esc(p.description)}</p>
-              <div class="mt-5">
-                <p class="text-xs font-semibold uppercase tracking-wider mb-2">Color: ${esc(ui.selectedColor)}</p>
-                <div class="flex flex-wrap gap-2">
-                  ${colors.map(([name, hex]) => `
-                    <button type="button" onclick="selectColor('${esc(name)}')" class="px-3 py-1.5 text-xs border flex items-center gap-1.5 ${ui.selectedColor===name?'border-black font-semibold bg-stone-100':'border-stone-300'}">
-                      <span style="background:${esc(hex)}" class="w-3 h-3 rounded-full border border-stone-300"></span>${esc(name)}
-                    </button>`).join('')}
-                </div>
-              </div>
               <div class="mt-4">
-                <p class="text-xs font-semibold uppercase tracking-wider mb-2">Size:</p>
+                <p class="text-xs font-semibold uppercase tracking-wider mb-2">Size (${esc(ui.selectedColor)}):</p>
                 <div class="flex flex-wrap gap-2">
                   ${sizesForColor.map(v => `
                     <button type="button" onclick="selectSize('${v.size}')" ${v.stock===0?'disabled':''}
@@ -766,6 +778,7 @@
           'Phone': o.phone, 'WhatsApp': o.whatsapp, 'Address': parts.join(', '), 'Upazila': upazila, 'District': district, 'Division': division,
           'Delivery Area': o.zone === 'INSIDE_DHAKA' ? 'Inside Dhaka' : o.zone ? 'Outside Dhaka' : '',
           'Products (Color / Size x Qty)': o.items.map(i => `${i.name} (${i.color} / ${i.size}) x${i.qty}`).join('; '),
+          'Product Link': o.items.map(orderItemLink).join('  '),
           'Total Qty': o.items.reduce((t, i) => t + Number(i.qty), 0), 'Subtotal': Number(o.subtotal), 'Delivery': Number(o.delivery),
           'Total': Number(o.total), 'Payment': o.paymentMethod, 'Transaction ID': o.txId || '', 'Customer Note': o.note || '', 'Status': o.status };
       }), 'Orders', 'rizqkor-orders');
@@ -1099,7 +1112,7 @@
             </div>
             ${list.length ? `<div class="overflow-auto border rounded-lg" style="max-height:70vh">
               <table class="text-xs border-collapse whitespace-nowrap text-left">
-                <thead><tr>${['#','Order ID','Date & Time','Customer Name','Phone','WhatsApp','Address','Upazila','District','Division','Delivery Area','Products (Color / Size x Qty)','Total Qty','Subtotal','Delivery','Total','Payment','Transaction ID','Customer Note','Stock','Status','Delete'].map(h => `<th class="border px-3 py-2 bg-slate-100 sticky top-0">${h}</th>`).join('')}</tr></thead>
+                <thead><tr>${['#','Order ID','Date & Time','Customer Name','Phone','WhatsApp','Address','Upazila','District','Division','Delivery Area','Products (Color / Size x Qty)','Product Photo & Link','Total Qty','Subtotal','Delivery','Total','Payment','Transaction ID','Customer Note','Stock','Status','Delete'].map(h => `<th class="border px-3 py-2 bg-slate-100 sticky top-0">${h}</th>`).join('')}</tr></thead>
                 <tbody>${list.map((o, n) => {
                   const parts = String(o.address || '').split(', ');
                   const [upazila = '', district = '', division = ''] = parts.length >= 4 ? parts.splice(-3) : [];
@@ -1107,6 +1120,7 @@
                     `<div class="whitespace-normal" style="min-width:200px">${esc(parts.join(', '))}</div>`, esc(upazila), esc(district), esc(division),
                     o.zone === 'INSIDE_DHAKA' ? 'Inside Dhaka' : o.zone ? 'Outside Dhaka' : '',
                     o.items.map(i => `${esc(i.name)} (${esc(i.color)} / ${esc(i.size)}) x${i.qty}`).join('<br>'),
+                    o.items.map(orderItemCell).join(''),
                     o.items.reduce((t, i) => t + Number(i.qty), 0), money(o.subtotal), money(o.delivery), `<strong>${money(o.total)}</strong>`,
                     esc(o.paymentMethod), esc(o.txId), `<div class="whitespace-normal" style="min-width:160px">${esc(o.note)}</div>`,
                     o.stockDeducted ? 'Deducted' : 'Restored',
