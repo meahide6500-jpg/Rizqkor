@@ -182,9 +182,27 @@
       }
       return photos;
     }
+    function setColorPhotos(p, color, photos) {
+      if (!photos.length) return;
+      const others = (p.images || []).filter(x => x.color !== color && (x.color || x.keep));
+      const add = list => list.map(x => ({ url: x.url, color }));
+      if (p.imageColor === color) { p.image = photos[0].url; p.images = [...others, ...add(photos.slice(1))]; }
+      else p.images = [...others, ...add(photos)];
+      p.variants.forEach(v => { if (v.color === color) v.colorHex = photos[0].hex; });
+    }
     function parseSizes(text) {
       const list = String(text).split(',').map(x => x.trim()).filter(Boolean).map(x => x.split('=').map(y => y.trim()));
       return list.length && list.every(([size, qty]) => size && /^\d+$/.test(qty || '')) ? list : null;
+    }
+    function deletePhoto(e, productId, n) {
+      e.preventDefault();
+      const p = db.products.find(x => x.id === productId);
+      if (!p || !confirm('Ei chhobi ta muche felben?')) return;
+      const list = gallery(p), gone = list[n];
+      const rest = list.filter((x, k) => k !== n);
+      p.image = rest[0].url; p.imageColor = rest[0].color;
+      p.images = rest.slice(1).filter(x => x.url !== gone.url).map(x => ({ url: x.url, color: x.color, keep: true }));
+      saveDb(); render();
     }
     function orderItemLink(i) {
       return `${location.origin}/?p=${encodeURIComponent(i.productId)}&c=${encodeURIComponent(i.color)}`;
@@ -391,7 +409,7 @@
     let galleryIndex = 0, dragX = null;
     const gallery = p => {
       const has = c => p.variants.some(v => v.color === c);
-      return [{ url: p.image, color: has(p.imageColor) ? p.imageColor : '' }, ...(p.images || []).filter(x => has(x.color))];
+      return [{ url: p.image, color: has(p.imageColor) ? p.imageColor : '' }, ...(p.images || []).filter(x => x.keep || has(x.color))];
     };
     function galleryHtml(p) {
       const list = gallery(p);
@@ -408,8 +426,8 @@
       if (list.length + noPhoto.length < 2) return '';
       const label = t => `<span class="block text-[11px] text-center truncate">${esc(t)}</span>`;
       return `<div class="bg-white p-2"><p class="text-xs font-semibold mb-1">Chhobi te click kore pochhonder color bachai korun</p><div class="flex gap-2 overflow-x-auto">${list.map((x, n) =>
-        `<button type="button" onclick="showPhoto(${n})" class="w-16 shrink-0"><img src="${esc(x.url)}" onerror="fallbackImg(this)" class="w-16 h-20 object-cover border-2 ${n === galleryIndex ? 'border-black' : 'border-transparent'}" />${label(x.color)}</button>`).join('')}${noPhoto.map(([c, hex]) =>
-        `<button type="button" onclick="selectColor('${esc(c)}')" class="w-16 shrink-0"><span style="background:${esc(hex)}" class="block w-16 h-20 border-2 ${c === ui.selectedColor ? 'border-black' : 'border-stone-200'}"></span>${label(c)}</button>`).join('')}</div></div>`;
+        `<button type="button" onclick="showPhoto(${n})" class="w-16 shrink-0"><img src="${esc(x.url)}" onerror="fallbackImg(this)" class="w-16 h-20 object-cover border-2 ${n === galleryIndex ? 'border-black' : 'border-transparent'}" />${label(x.color)}</button>`).join('')}</div>${noPhoto.length ? `<div class="flex flex-wrap gap-2 mt-2">${noPhoto.map(([c]) =>
+        `<button type="button" onclick="selectColor('${esc(c)}')" class="px-3 py-1.5 text-xs border ${c === ui.selectedColor ? 'border-black font-semibold' : 'border-stone-300'}">${esc(c)}</button>`).join('')}</div>` : ''}</div>`;
     }
     function showPhoto(n) {
       const p = db.products.find(x => x.id === ui.activeProductId);
@@ -864,14 +882,21 @@
       p.category = f.get('category') || p.category;
       const list = gallery(p), chosen = list[Number(f.get('cover') || 0)];
       if (chosen && chosen !== list[0]) {
-        const oldCover = { url: p.image, color: p.imageColor || '' };
+        const oldCover = { url: p.image, color: p.imageColor || '', keep: true };
         p.images = [oldCover, ...(p.images || []).filter(x => x.url !== chosen.url && x.url !== oldCover.url)];
         p.image = chosen.url; p.imageColor = chosen.color;
       }
       p.videoUrl = (f.get('videoUrl') || '').trim(); p.description = f.get('description').trim();
       ui.editingProductId = null; saveDb(); render();
     }
-    function saveEditVariant(productId, variantId) {
+    async function saveEditVariant(productId, variantId) {
+      const files = [...(document.getElementById('ev_photo_' + variantId)?.files || [])];
+      let photos = [];
+      try { photos = await uploadPhotos(files); }
+      catch (err) { return alert('Chhobi upload hoyni: ' + err.message); }
+      applyEditVariant(productId, variantId, photos);
+    }
+    function applyEditVariant(productId, variantId, photos) {
       const v = db.products.find(x => x.id === productId)?.variants.find(x => x.id === variantId);
       if (!v) return;
       const oldColor = v.color, newColor = document.getElementById('ev_color_' + variantId).value.trim() || v.color;
@@ -881,6 +906,7 @@
         if (prod.imageColor === oldColor) prod.imageColor = newColor;
         (prod.images || []).forEach(x => { if (x.color === oldColor) x.color = newColor; });
       }
+      setColorPhotos(prod, v.color, photos);
       v.size = document.getElementById('ev_size_' + variantId).value;
       v.cost = Math.max(0, Number(document.getElementById('ev_cost_' + variantId).value || 0));
       v.price = Math.max(0, Number(document.getElementById('ev_price_' + variantId).value || 0));
@@ -913,11 +939,7 @@
       catch (err) { btn.disabled = false; return alert('Chhobi upload hoyni: ' + err.message); }
       p = db.products.find(x => x.id === productId);
       if (!p) return;
-      if (photos.length) {
-        const others = (p.images || []).filter(x => x.color && x.color !== color);
-        if (p.imageColor === color) { p.image = photos[0].url; p.images = [...others, ...photos.slice(1).map(x => ({ url: x.url, color }))]; }
-        else p.images = [...others, ...photos.map(x => ({ url: x.url, color }))];
-      }
+      setColorPhotos(p, color, photos);
       sizes.forEach(([size, qty], i) => {
         const data = { cost: Number(f.get('cost')), price: Number(f.get('price')),
           discountPrice: f.get('discountPrice') ? Number(f.get('discountPrice')) : null, stock: Number(qty) };
@@ -1209,7 +1231,7 @@
                         </div>
                         <div>
                           <p class="font-semibold mb-1">Website e shobar age kon chhobi dekhabe? Chhobi te click kore Save Info din.</p>
-                          <div class="flex flex-wrap gap-2">${gallery(p).map((x, n) => `<label class="cursor-pointer text-center w-16"><input type="radio" name="cover" value="${n}" ${n === 0 ? 'checked' : ''} class="peer sr-only" /><img src="${esc(x.url)}" onerror="fallbackImg(this)" class="w-16 h-20 object-cover rounded border-4 border-transparent peer-checked:border-blue-600" /><span class="block truncate">${esc(x.color)}</span></label>`).join('')}</div>
+                          <div class="flex flex-wrap gap-2">${gallery(p).map((x, n) => `<label class="cursor-pointer text-center w-16"><input type="radio" name="cover" value="${n}" ${n === 0 ? 'checked' : ''} class="peer sr-only" /><img src="${esc(x.url)}" onerror="fallbackImg(this)" class="w-16 h-20 object-cover rounded border-4 border-transparent peer-checked:border-blue-600" /><span class="block truncate">${esc(x.color)}</span>${gallery(p).length > 1 ? `<button type="button" onclick="deletePhoto(event,'${p.id}',${n})" class="text-rose-600">Del</button>` : ''}</label>`).join('')}</div>
                         </div>
                         <input name="videoUrl" value="${esc(p.videoUrl || '')}" placeholder="YouTube / MP4 Video Link (Optional)" class="w-full border bg-white rounded px-2 py-1.5" />
                         <textarea name="description" class="w-full border bg-white rounded px-2 py-1.5">${esc(p.description)}</textarea>
@@ -1225,7 +1247,7 @@
                         <tbody class="divide-y">
                           ${p.variants.map(v => ui.editingVariantId === v.id ? `
                             <tr class="bg-blue-50/50">
-                              <td class="py-1.5"><input id="ev_color_${v.id}" value="${esc(v.color)}" class="border rounded px-1.5 py-1 w-20 bg-white" /></td>
+                              <td class="py-1.5"><label class="inline-flex items-center gap-1 border rounded px-2 py-1 mb-1 cursor-pointer bg-emerald-50"><span>📷 Chhobi add</span><input id="ev_photo_${v.id}" type="file" accept="image/*" multiple onchange="previewPhotos(this)" class="hidden" /></label><br><input id="ev_color_${v.id}" value="${esc(v.color)}" class="border rounded px-1.5 py-1 w-20 bg-white" /></td>
                               <td><input id="ev_size_${v.id}" list="sizeList" value="${esc(v.size)}" oninput="cleanSize(this)" class="border rounded px-1 py-1 bg-white w-16" /></td>
                               <td><input id="ev_cost_${v.id}" type="number" value="${v.cost}" class="border rounded px-1.5 py-1 w-16 bg-white" /></td>
                               <td><input id="ev_price_${v.id}" type="number" value="${v.price}" class="border rounded px-1.5 py-1 w-16 bg-white" /></td>
@@ -1237,7 +1259,7 @@
                               </td>
                             </tr>` : `
                             <tr>
-                              <td class="py-1.5"><img src="${esc(gallery(p).find(x => x.color === v.color)?.url || p.image)}" onerror="fallbackImg(this)" class="w-8 h-9 object-cover rounded inline mr-2" />${esc(v.color)}</td><td><strong>${esc(v.size)}</strong></td><td>${money(v.cost)}</td><td>${money(v.price)}</td>
+                              <td class="py-1.5">${gallery(p).some(x => x.color === v.color) ? `<img src="${esc(gallery(p).find(x => x.color === v.color).url)}" onerror="fallbackImg(this)" class="w-8 h-9 object-cover rounded inline mr-2" />` : '<span class="text-[10px] text-slate-400 mr-2">chhobi nai</span>'}${esc(v.color)}</td><td><strong>${esc(v.size)}</strong></td><td>${money(v.cost)}</td><td>${money(v.price)}</td>
                               <td>${v.discountPrice ? money(v.discountPrice) : '-'}</td>
                               <td class="${v.stock < 5 ? 'text-rose-600 font-bold' : ''}">${v.stock}</td>
                               <td class="space-x-1.5 whitespace-nowrap">
