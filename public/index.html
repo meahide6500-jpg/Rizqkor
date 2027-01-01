@@ -437,9 +437,10 @@
       if (!p || !p.variants.length) return;
       ui.activeProductId = id;
       ui.productMediaTab = 'PHOTO';
-      const first = p.variants.find(v => v.stock > 0) || p.variants[0];
+      const cover = p.variants.filter(v => v.color === p.imageColor);
+      const first = cover.find(v => v.stock > 0) || cover[0] || p.variants.find(v => v.stock > 0) || p.variants[0];
       ui.selectedColor = first.color;
-      galleryIndex = Math.max(0, gallery(p).findIndex(x => x.color === first.color));
+      galleryIndex = 0;
       ui.selectedSize = first.size;
       ui.selectedQty = 1;
       document.getElementById('modalRoot').innerHTML = `
@@ -860,7 +861,13 @@
       if (!p) return;
       const f = new FormData(e.target);
       p.name = f.get('name').trim() || p.name; p.sku = f.get('sku').trim() || p.sku;
-      p.category = f.get('category') || p.category; p.image = f.get('imageUrl').trim() || p.image;
+      p.category = f.get('category') || p.category;
+      const list = gallery(p), chosen = list[Number(f.get('cover') || 0)];
+      if (chosen && chosen !== list[0]) {
+        const oldCover = { url: p.image, color: p.imageColor || '' };
+        p.images = [oldCover, ...(p.images || []).filter(x => x.url !== chosen.url && x.url !== oldCover.url)];
+        p.image = chosen.url; p.imageColor = chosen.color;
+      }
       p.videoUrl = (f.get('videoUrl') || '').trim(); p.description = f.get('description').trim();
       ui.editingProductId = null; saveDb(); render();
     }
@@ -1200,9 +1207,9 @@
                           <input required name="sku" value="${esc(p.sku)}" class="border bg-white rounded px-2 py-1.5" />
                           <select name="category" class="border bg-white rounded px-2 py-1.5">${categoryOptions(p.category)}</select>
                         </div>
-                        <div class="flex flex-wrap gap-2 items-center">
-                          <input id="editProdImg_${p.id}" name="imageUrl" value="${esc(p.image)}" placeholder="Image URL" class="flex-1 border bg-white rounded px-2 py-1.5" />
-                          <label class="bg-white border px-2.5 py-1.5 rounded cursor-pointer hover:bg-slate-100">Change Photo <input type="file" accept="image/*" onchange="compressAndFillImage(this,'editProdImg_${p.id}')" class="hidden" /></label>
+                        <div>
+                          <p class="font-semibold mb-1">Website e shobar age kon chhobi dekhabe? Chhobi te click kore Save Info din.</p>
+                          <div class="flex flex-wrap gap-2">${gallery(p).map((x, n) => `<label class="cursor-pointer text-center w-16"><input type="radio" name="cover" value="${n}" ${n === 0 ? 'checked' : ''} class="peer sr-only" /><img src="${esc(x.url)}" onerror="fallbackImg(this)" class="w-16 h-20 object-cover rounded border-4 border-transparent peer-checked:border-blue-600" /><span class="block truncate">${esc(x.color)}</span></label>`).join('')}</div>
                         </div>
                         <input name="videoUrl" value="${esc(p.videoUrl || '')}" placeholder="YouTube / MP4 Video Link (Optional)" class="w-full border bg-white rounded px-2 py-1.5" />
                         <textarea name="description" class="w-full border bg-white rounded px-2 py-1.5">${esc(p.description)}</textarea>
