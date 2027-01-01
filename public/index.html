@@ -160,40 +160,31 @@
       try { await navigator.clipboard.writeText(link); alert('Link copy hoyeche:\n' + link); }
       catch { prompt('Ei link ta copy korun:', link); }
     }
-    function addProductPhotos(productId, input) {
+    function previewPhotos(input) {
       const files = [...input.files];
-      const color = document.getElementById('photoColor_' + productId).value;
-      if (!files.length) return;
-      input.disabled = true;
-      (async () => {
-        const urls = [];
-        try {
-          for (const file of files) {
-            const bmp = await createImageBitmap(file);
-            const k = Math.min(1, 900 / bmp.width);
-            const c = document.createElement('canvas');
-            c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-            c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-            const r = await api({ action: 'upload', pass: ui.adminPass, data: c.toDataURL('image/jpeg', 0.75) });
-            if (!r.ok) throw new Error(r.error);
-            urls.push(r.url);
-          }
-        } catch (err) { alert('Chhobi upload hoyni: ' + err.message); }
-        input.disabled = false;
-        const p = db.products.find(x => x.id === productId);
-        if (!p || !urls.length) return;
-        p.images = [...(p.images || []), ...urls.map(url => ({ url, color }))];
-        saveDb(); render();
-      })();
+      input.previousElementSibling.innerHTML = files.length
+        ? `<img src="${URL.createObjectURL(files[0])}" class="h-7 w-7 object-cover rounded inline" /> ${files.length}` : '📷 Chhobi';
     }
-    function removeProductPhoto(productId, n) {
-      const p = db.products.find(x => x.id === productId);
-      if (!p || !confirm('Ei chhobi ta muche felben?')) return;
-      p.images.splice(n, 1); saveDb(); render();
+    async function uploadPhotos(files) {
+      const photos = [];
+      for (const file of files) {
+        const bmp = await createImageBitmap(file);
+        const k = Math.min(1, 900 / bmp.width);
+        const c = document.createElement('canvas');
+        c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+        c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+        const dot = document.createElement('canvas'); dot.width = dot.height = 1;
+        dot.getContext('2d').drawImage(c, c.width * 0.3, c.height * 0.3, c.width * 0.4, c.height * 0.4, 0, 0, 1, 1);
+        const hex = '#' + [...dot.getContext('2d').getImageData(0, 0, 1, 1).data].slice(0, 3).map(n => n.toString(16).padStart(2, '0')).join('');
+        const r = await api({ action: 'upload', pass: ui.adminPass, data: c.toDataURL('image/jpeg', 0.75) });
+        if (!r.ok) throw new Error(r.error);
+        photos.push({ url: r.url, hex });
+      }
+      return photos;
     }
-    function setPhotoColor(productId, n, color) {
-      const p = db.products.find(x => x.id === productId);
-      if (p) { p.images[n].color = color; saveDb(); render(); }
+    function parseSizes(text) {
+      const list = String(text).split(',').map(x => x.trim()).filter(Boolean).map(x => x.split('=').map(y => y.trim()));
+      return list.length && list.every(([size, qty]) => size && /^\d+$/.test(qty || '')) ? list : null;
     }
     function orderItemLink(i) {
       return `${location.origin}/?p=${encodeURIComponent(i.productId)}&c=${encodeURIComponent(i.color)}`;
@@ -207,18 +198,6 @@
     function setCoverColor(productId, color) {
       const p = db.products.find(x => x.id === productId);
       if (p) { p.imageColor = color; saveDb(); render(); }
-    }
-    function photoManager(p) {
-      const colors = [...new Set(p.variants.map(v => v.color))];
-      const options = current => `<option value="">Color nai</option>${colors.map(c => `<option value="${esc(c)}" ${c === current ? 'selected' : ''}>${esc(c)}</option>`).join('')}`;
-      return `<div class="border-t pt-2 text-xs space-y-2">
-        <div class="flex flex-wrap items-center gap-2"><strong>Chhobi:</strong>
-          <span>Main chhobir color</span><select onchange="setCoverColor('${p.id}', this.value)" class="border rounded px-2 py-1">${options(p.imageColor)}</select>
-          <span>| Notun chhobir color</span><select id="photoColor_${p.id}" class="border rounded px-2 py-1">${options()}</select>
-          <label class="bg-emerald-600 text-white px-3 py-1 rounded cursor-pointer">+ Aro chhobi<input type="file" accept="image/*" multiple onchange="addProductPhotos('${p.id}', this)" class="hidden" /></label>
-        </div>
-        <div class="flex flex-wrap gap-2">${(p.images || []).map((x, n) => `<div class="text-center"><img src="${esc(x.url)}" class="w-14 h-16 object-cover rounded border" /><div><select onchange="setPhotoColor('${p.id}', ${n}, this.value)" class="border rounded w-20">${options(x.color)}</select></div><button type="button" onclick="removeProductPhoto('${p.id}', ${n})" class="text-rose-600">Del</button></div>`).join('')}</div>
-      </div>`;
     }
     function applyPublic(data) {
       if (ui.adminAuthed) return;
@@ -410,7 +389,10 @@
 
     // ---------- PRODUCT MODAL (Zero blink on size/color/qty clicks) ----------
     let galleryIndex = 0, dragX = null;
-    const gallery = p => [{ url: p.image, color: p.imageColor || '' }, ...(p.images || [])];
+    const gallery = p => {
+      const has = c => p.variants.some(v => v.color === c);
+      return [{ url: p.image, color: has(p.imageColor) ? p.imageColor : '' }, ...(p.images || []).filter(x => has(x.color))];
+    };
     function galleryHtml(p) {
       const list = gallery(p);
       galleryIndex = Math.min(galleryIndex, list.length - 1);
@@ -848,20 +830,29 @@
       }
       order.status = nextStatus; saveDb(); render();
     }
-    function saveProduct(e) {
+    async function saveProduct(e) {
       e.preventDefault();
-      const f = new FormData(e.target);
+      const form = e.target, f = new FormData(form), btn = form.querySelector('button[type="submit"]');
+      const files = [...form.querySelector('input[name="photos"]').files];
+      const sizes = parseSizes(f.get('sizes'));
+      if (!files.length) return alert('Age chhobi add korun.');
+      if (!sizes) return alert('Size=Quantity evabe likhun. Jemon: M=10, L=5, XL=0');
+      btn.disabled = true; btn.textContent = 'Saving...';
+      let photos;
+      try { photos = await uploadPhotos(files); }
+      catch (err) { btn.disabled = false; btn.textContent = 'Save Product'; return alert('Chhobi upload hoyni: ' + err.message); }
+      const color = f.get('vColor').trim() || 'Color 1';
       db.products.unshift({
         id: 'p_' + Date.now(), sku: f.get('sku').trim(), name: f.get('name').trim(), category: f.get('category'),
-        description: f.get('description').trim(), image: f.get('imageUrl').trim(), videoUrl: (f.get('videoUrl') || '').trim(),
-        isSample: false,
-        variants: [{
-          id: 'v_' + Date.now(), color: f.get('vColor').trim() || 'Black', colorHex: f.get('vHex') || '#1A1A1A',
-          size: f.get('vSize') || 'M', cost: Number(f.get('vCost') || 0), price: Number(f.get('vPrice') || 0),
-          discountPrice: f.get('vDiscount') ? Number(f.get('vDiscount')) : null, stock: Number(f.get('vStock') || 0)
-        }]
+        description: f.get('description').trim(), image: photos[0].url, imageColor: color,
+        images: photos.slice(1).map(x => ({ url: x.url, color })), videoUrl: (f.get('videoUrl') || '').trim(), isSample: false,
+        variants: sizes.map(([size, qty], n) => ({
+          id: 'v_' + Date.now() + '_' + n, color, colorHex: photos[0].hex, size,
+          cost: Number(f.get('vCost') || 0), price: Number(f.get('vPrice') || 0),
+          discountPrice: f.get('vDiscount') ? Number(f.get('vDiscount')) : null, stock: Number(qty)
+        }))
       });
-      saveDb(); e.target.reset(); render();
+      saveDb(); form.reset(); render();
     }
     function saveEditProduct(productId, e) {
       e.preventDefault();
@@ -876,7 +867,13 @@
     function saveEditVariant(productId, variantId) {
       const v = db.products.find(x => x.id === productId)?.variants.find(x => x.id === variantId);
       if (!v) return;
-      v.color = document.getElementById('ev_color_' + variantId).value.trim() || v.color;
+      const oldColor = v.color, newColor = document.getElementById('ev_color_' + variantId).value.trim() || v.color;
+      v.color = newColor;
+      const prod = db.products.find(x => x.id === productId);
+      if (newColor !== oldColor && !prod.variants.some(x => x.color === oldColor)) {
+        if (prod.imageColor === oldColor) prod.imageColor = newColor;
+        (prod.images || []).forEach(x => { if (x.color === oldColor) x.color = newColor; });
+      }
       v.size = document.getElementById('ev_size_' + variantId).value;
       v.cost = Math.max(0, Number(document.getElementById('ev_cost_' + variantId).value || 0));
       v.price = Math.max(0, Number(document.getElementById('ev_price_' + variantId).value || 0));
@@ -890,20 +887,36 @@
       if (!p || p.variants.length <= 1) return alert('At least 1 size/color variant is required.');
       p.variants = p.variants.filter(v => v.id !== variantId); saveDb(); render();
     }
-    function addVariantToProduct(productId, e) {
+    async function addVariantToProduct(productId, e) {
       e.preventDefault();
-      const p = db.products.find(x => x.id === productId);
+      const form = e.target, f = new FormData(form), btn = form.querySelector('button[type="submit"]');
+      const files = [...form.querySelector('input[name="photos"]').files];
+      const sizes = parseSizes(f.get('sizes'));
+      if (!sizes) return alert('Size=Quantity evabe likhun. Jemon: 28=10, 29=5, 30=0');
+      let p = db.products.find(x => x.id === productId);
       if (!p) return;
-      const f = new FormData(e.target);
-      const entries = f.get('sizes').split(',').map(x => x.trim()).filter(Boolean).map(x => x.split('=').map(y => y.trim()));
-      if (!entries.length || entries.some(([size, qty]) => !size || !/^\d+$/.test(qty || ''))) return alert('Size=Quantity evabe likhun. Jemon: 28=10, 29=5, 30=0');
-      const color = f.get('color').trim();
-      entries.forEach(([size, qty], n) => {
+      const typed = f.get('color').trim();
+      if (!typed && !files.length) return alert('Chhobi add korun.');
+      let n = 1; while (p.variants.some(v => v.color === 'Color ' + n)) n++;
+      const old = p.variants.find(v => v.color.toLowerCase() === typed.toLowerCase());
+      const color = old ? old.color : typed || 'Color ' + n;
+      btn.disabled = true;
+      let photos = [];
+      try { photos = await uploadPhotos(files); }
+      catch (err) { btn.disabled = false; return alert('Chhobi upload hoyni: ' + err.message); }
+      p = db.products.find(x => x.id === productId);
+      if (!p) return;
+      if (photos.length) {
+        const others = (p.images || []).filter(x => x.color && x.color !== color);
+        if (p.imageColor === color) { p.image = photos[0].url; p.images = [...others, ...photos.slice(1).map(x => ({ url: x.url, color }))]; }
+        else p.images = [...others, ...photos.map(x => ({ url: x.url, color }))];
+      }
+      sizes.forEach(([size, qty], i) => {
         const data = { cost: Number(f.get('cost')), price: Number(f.get('price')),
           discountPrice: f.get('discountPrice') ? Number(f.get('discountPrice')) : null, stock: Number(qty) };
-        const old = p.variants.find(v => v.color.toLowerCase() === color.toLowerCase() && String(v.size).toLowerCase() === size.toLowerCase());
-        if (old) Object.assign(old, data);
-        else p.variants.push({ id: 'v_' + Date.now() + '_' + n, color, colorHex: f.get('colorHex') || '#1A1A1A', size, ...data });
+        const same = p.variants.find(v => v.color === color && String(v.size).toLowerCase() === size.toLowerCase());
+        if (same) Object.assign(same, data);
+        else p.variants.push({ id: 'v_' + Date.now() + '_' + i, color, colorHex: photos[0]?.hex || old?.colorHex || '#1A1A1A', size, ...data });
       });
       saveDb(); render();
     }
@@ -1141,25 +1154,18 @@
                 <input required name="sku" placeholder="SKU (e.g. SH-09)" class="border rounded px-3 py-2" />
                 <select name="category" class="border rounded px-3 py-2">${categoryOptions()}</select>
               </div>
-              <div class="space-y-1.5">
-                <input id="newProdImgUrl" name="imageUrl" placeholder="Photo URL (https://...) OR upload below" class="w-full border rounded px-3 py-2 text-xs" />
-                <label class="inline-block text-xs bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded cursor-pointer border">
-                  Upload Photo from Device <input type="file" accept="image/*" onchange="compressAndFillImage(this,'newProdImgUrl')" class="hidden" />
-                </label>
-              </div>
               <input name="videoUrl" placeholder="Product Video Link (YouTube / Shorts / MP4 - Optional)" class="w-full border rounded px-3 py-2 text-xs" />
               <textarea name="description" placeholder="Product description" class="w-full border rounded px-3 py-2"></textarea>
-              <p class="text-xs font-semibold text-slate-600 pt-1">Initial Size, Price & Cost</p>
+              <p class="text-xs font-semibold text-slate-600 pt-1">Chhobi, Size, Price & Cost</p>
               <div class="grid grid-cols-3 gap-2">
-                <input name="vColor" value="Black" placeholder="Color" class="border rounded px-2 py-1.5" />
-                <input name="vHex" type="color" value="#1A1A1A" class="border rounded h-9 w-full" />
-                <input required name="vSize" list="sizeList" placeholder="Size (M / 30 / Free)" oninput="cleanSize(this)" class="border rounded px-2 py-1.5 min-w-0" />
+                <label class="col-span-1 h-9 text-xs border rounded cursor-pointer bg-emerald-50 flex items-center justify-center gap-1 overflow-hidden"><span>📷 Chhobi</span><input type="file" name="photos" accept="image/*" multiple onchange="previewPhotos(this)" class="hidden" /></label>
+                <input name="vColor" placeholder="Color naam (jemon Black)" class="col-span-2 border rounded px-2 py-1.5 min-w-0" />
+                <input required name="sizes" placeholder="Size = Stock: M=10, L=5, XL=0" oninput="cleanSize(this)" class="col-span-3 border rounded px-2 py-1.5" />
               </div>
               <div class="grid grid-cols-2 gap-2">
                 <input required type="number" name="vCost" placeholder="Purchase Cost (৳)" class="border rounded px-2 py-1.5" />
                 <input required type="number" name="vPrice" placeholder="Selling Price (৳)" class="border rounded px-2 py-1.5" />
                 <input type="number" name="vDiscount" placeholder="Discount Price (Opt)" class="border rounded px-2 py-1.5" />
-                <input required type="number" name="vStock" placeholder="Stock Qty" class="border rounded px-2 py-1.5" />
               </div>
               <button type="submit" class="w-full bg-[#121521] text-white py-2.5 rounded-lg font-medium">Save Product</button>
             </form>
@@ -1224,7 +1230,7 @@
                               </td>
                             </tr>` : `
                             <tr>
-                              <td class="py-1.5">${esc(v.color)}</td><td><strong>${esc(v.size)}</strong></td><td>${money(v.cost)}</td><td>${money(v.price)}</td>
+                              <td class="py-1.5"><img src="${esc(gallery(p).find(x => x.color === v.color)?.url || p.image)}" onerror="fallbackImg(this)" class="w-8 h-9 object-cover rounded inline mr-2" />${esc(v.color)}</td><td><strong>${esc(v.size)}</strong></td><td>${money(v.cost)}</td><td>${money(v.price)}</td>
                               <td>${v.discountPrice ? money(v.discountPrice) : '-'}</td>
                               <td class="${v.stock < 5 ? 'text-rose-600 font-bold' : ''}">${v.stock}</td>
                               <td class="space-x-1.5 whitespace-nowrap">
@@ -1237,10 +1243,9 @@
                         </tbody>
                       </table>
                     </div>
-                    ${photoManager(p)}
                     <form onsubmit="addVariantToProduct('${p.id}',event)" class="flex flex-wrap gap-2 pt-2 border-t text-xs">
-                      <input required name="color" placeholder="Color" class="border rounded px-2 py-1 w-20" />
-                      <input name="colorHex" type="color" value="#1A1A1A" class="border rounded h-7 w-8" />
+                      <label class="px-2 py-1 border rounded cursor-pointer bg-emerald-50 flex items-center justify-center gap-1 overflow-hidden"><span>📷 Chhobi</span><input type="file" name="photos" accept="image/*" multiple onchange="previewPhotos(this)" class="hidden" /></label>
+                      <input name="color" placeholder="Color naam" class="border rounded px-2 py-1 w-24" />
                       <input required name="sizes" placeholder="28=10, 29=5, 30=0" oninput="cleanSize(this)" class="border rounded px-2 py-1 w-44" />
                       <input required type="number" name="cost" placeholder="Cost" class="border rounded px-2 py-1 w-16" />
                       <input required type="number" name="price" placeholder="Price" class="border rounded px-2 py-1 w-16" />
