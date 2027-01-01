@@ -194,15 +194,14 @@
       const list = String(text).split(',').map(x => x.trim()).filter(Boolean).map(x => x.split('=').map(y => y.trim()));
       return list.length && list.every(([size, qty]) => size && /^\d+$/.test(qty || '')) ? list : null;
     }
-    function deletePhoto(e, productId, n) {
-      e.preventDefault();
-      const p = db.products.find(x => x.id === productId);
-      if (!p || !confirm('Ei chhobi ta muche felben?')) return;
-      const list = gallery(p), gone = list[n];
-      const rest = list.filter((x, k) => k !== n);
-      p.image = rest[0].url; p.imageColor = rest[0].color;
-      p.images = rest.slice(1).filter(x => x.url !== gone.url).map(x => ({ url: x.url, color: x.color, keep: true }));
-      saveDb(); render();
+    function groupedVariants(p) {
+      const colors = [...new Set(p.variants.map(v => v.color))];
+      return colors.flatMap(c => p.variants.filter(v => v.color === c).map((v, n) => [v, n === 0]));
+    }
+    function colorHeader(p, color) {
+      const photo = gallery(p).find(x => x.color === color);
+      const count = gallery(p).filter(x => x.color === color).length;
+      return `<tr class="bg-slate-100 border-t-4 border-white"><td colspan="7" class="p-2">${photo ? `<img src="${esc(photo.url)}" onerror="fallbackImg(this)" class="w-12 h-14 object-cover rounded inline mr-2" />` : '<span class="text-slate-400 mr-2">chhobi nei</span>'}<strong>${esc(color)}</strong>${count > 1 ? ` <span class="text-slate-400">(${count} ta chhobi)</span>` : ''}</td></tr>`;
     }
     function orderItemLink(i) {
       return `${location.origin}/?p=${encodeURIComponent(i.productId)}&c=${encodeURIComponent(i.color)}`;
@@ -407,10 +406,17 @@
 
     // ---------- PRODUCT MODAL (Zero blink on size/color/qty clicks) ----------
     let galleryIndex = 0, dragX = null;
+    const photosOf = p => [{ url: p.image, color: p.imageColor || '' }, ...(p.images || [])];
     const gallery = p => {
-      const has = c => p.variants.some(v => v.color === c);
-      return [{ url: p.image, color: has(p.imageColor) ? p.imageColor : '' }, ...(p.images || []).filter(x => x.keep || has(x.color))];
+      const colored = photosOf(p).filter(x => p.variants.some(v => v.color === x.color));
+      return colored.length ? colored : [{ url: p.image, color: '' }];
     };
+    // Color er chhobi deya hole color chara purono chhobi shore jay
+    function normalizePhotos(p) {
+      const list = gallery(p);
+      if (!list[0].color) return;
+      p.image = list[0].url; p.imageColor = list[0].color; p.images = list.slice(1);
+    }
     function galleryHtml(p) {
       const list = gallery(p);
       galleryIndex = Math.min(galleryIndex, list.length - 1);
@@ -880,9 +886,9 @@
       const f = new FormData(e.target);
       p.name = f.get('name').trim() || p.name; p.sku = f.get('sku').trim() || p.sku;
       p.category = f.get('category') || p.category;
-      const list = gallery(p), chosen = list[Number(f.get('cover') || 0)];
-      if (chosen && chosen !== list[0]) {
-        const oldCover = { url: p.image, color: p.imageColor || '', keep: true };
+      const chosen = gallery(p).find(x => x.color === f.get('cover'));
+      if (chosen && chosen.url !== p.image) {
+        const oldCover = { url: p.image, color: p.imageColor || '' };
         p.images = [oldCover, ...(p.images || []).filter(x => x.url !== chosen.url && x.url !== oldCover.url)];
         p.image = chosen.url; p.imageColor = chosen.color;
       }
@@ -1231,7 +1237,10 @@
                         </div>
                         <div>
                           <p class="font-semibold mb-1">Website e shobar age kon chhobi dekhabe? Chhobi te click kore Save Info din.</p>
-                          <div class="flex flex-wrap gap-2">${gallery(p).map((x, n) => `<label class="cursor-pointer text-center w-16"><input type="radio" name="cover" value="${n}" ${n === 0 ? 'checked' : ''} class="peer sr-only" /><img src="${esc(x.url)}" onerror="fallbackImg(this)" class="w-16 h-20 object-cover rounded border-4 border-transparent peer-checked:border-blue-600" /><span class="block truncate">${esc(x.color)}</span>${gallery(p).length > 1 ? `<button type="button" onclick="deletePhoto(event,'${p.id}',${n})" class="text-rose-600">Del</button>` : ''}</label>`).join('')}</div>
+                          <div class="flex flex-wrap gap-2">${[...new Set(p.variants.map(v => v.color))].map(c => {
+                            const photo = gallery(p).find(x => x.color === c);
+                            return `<label class="cursor-pointer text-center w-16">${photo ? `<input type="radio" name="cover" value="${esc(c)}" ${p.imageColor === c ? 'checked' : ''} class="peer sr-only" /><img src="${esc(photo.url)}" onerror="fallbackImg(this)" class="w-16 h-20 object-cover rounded border-4 border-transparent peer-checked:border-blue-600" />` : '<span class="flex items-center justify-center w-16 h-20 rounded border text-[10px] text-slate-400">chhobi nei</span>'}<span class="block truncate">${esc(c)}</span></label>`;
+                          }).join('')}</div>
                         </div>
                         <input name="videoUrl" value="${esc(p.videoUrl || '')}" placeholder="YouTube / MP4 Video Link (Optional)" class="w-full border bg-white rounded px-2 py-1.5" />
                         <textarea name="description" class="w-full border bg-white rounded px-2 py-1.5">${esc(p.description)}</textarea>
@@ -1245,7 +1254,7 @@
                       <table class="w-full text-xs text-left">
                         <thead class="text-slate-500 border-b"><tr><th class="py-1">Color</th><th>Size</th><th>Cost</th><th>Price</th><th>Disc</th><th>Stock</th><th>Actions</th></tr></thead>
                         <tbody class="divide-y">
-                          ${p.variants.map(v => ui.editingVariantId === v.id ? `
+                          ${groupedVariants(p).map(([v, first]) => (first ? colorHeader(p, v.color) : '') + (ui.editingVariantId === v.id ? `
                             <tr class="bg-blue-50/50">
                               <td class="py-1.5"><label class="inline-flex items-center gap-1 border rounded px-2 py-1 mb-1 cursor-pointer bg-emerald-50"><span>📷 Chhobi add</span><input id="ev_photo_${v.id}" type="file" accept="image/*" multiple onchange="previewPhotos(this)" class="hidden" /></label><br><input id="ev_color_${v.id}" value="${esc(v.color)}" class="border rounded px-1.5 py-1 w-20 bg-white" /></td>
                               <td><input id="ev_size_${v.id}" list="sizeList" value="${esc(v.size)}" oninput="cleanSize(this)" class="border rounded px-1 py-1 bg-white w-16" /></td>
@@ -1259,7 +1268,7 @@
                               </td>
                             </tr>` : `
                             <tr>
-                              <td class="py-1.5">${gallery(p).some(x => x.color === v.color) ? `<img src="${esc(gallery(p).find(x => x.color === v.color).url)}" onerror="fallbackImg(this)" class="w-8 h-9 object-cover rounded inline mr-2" />` : '<span class="text-[10px] text-slate-400 mr-2">chhobi nai</span>'}${esc(v.color)}</td><td><strong>${esc(v.size)}</strong></td><td>${money(v.cost)}</td><td>${money(v.price)}</td>
+                              <td class="py-1.5"></td><td><strong>${esc(v.size)}</strong></td><td>${money(v.cost)}</td><td>${money(v.price)}</td>
                               <td>${v.discountPrice ? money(v.discountPrice) : '-'}</td>
                               <td class="${v.stock < 5 ? 'text-rose-600 font-bold' : ''}">${v.stock}</td>
                               <td class="space-x-1.5 whitespace-nowrap">
@@ -1268,7 +1277,7 @@
                                 <button onclick="ui.editingVariantId='${v.id}';render()" class="text-blue-600 hover:underline ml-1">Edit</button>
                                 <button onclick="deleteVariant('${p.id}','${v.id}')" class="text-rose-600 hover:underline">Del</button>
                               </td>
-                            </tr>`).join('')}
+                            </tr>`)).join('')}
                         </tbody>
                       </table>
                     </div>
@@ -1365,6 +1374,7 @@
     }
 
     function render() {
+      db.products.forEach(normalizePhotos);
       const root = document.getElementById('app');
       if (ui.mode === 'ADMIN_LOGIN') root.innerHTML = renderAdminLogin();
       else if (ui.mode === 'ADMIN' && ui.adminAuthed) root.innerHTML = renderAdmin();
