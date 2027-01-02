@@ -132,7 +132,7 @@
     };
 
     async function api(body) {
-      if (!API_URL) throw new Error('API_URL bosano hoyni.');
+      if (!API_URL) throw new Error('API_URL is not set.');
       const res = await fetch(API_URL, body ? { method: 'POST', body: JSON.stringify(body) } : { cache: 'no-store' });
       return res.json();
     }
@@ -157,13 +157,13 @@
     let deepLink = new URLSearchParams(location.search).get('p');
     async function copyProductLink(id) {
       const link = `${location.origin}/p/${encodeURIComponent(id)}`;
-      try { await navigator.clipboard.writeText(link); alert('Link copy hoyeche:\n' + link); }
-      catch { prompt('Ei link ta copy korun:', link); }
+      try { await navigator.clipboard.writeText(link); alert('Link copied:\n' + link); }
+      catch { prompt('Copy this link:', link); }
     }
     function previewPhotos(input) {
       const files = [...input.files];
       input.previousElementSibling.innerHTML = files.length
-        ? `<img src="${URL.createObjectURL(files[0])}" class="h-7 w-7 object-cover rounded inline" /> ${files.length}` : '📷 Chhobi';
+        ? `<img src="${URL.createObjectURL(files[0])}" class="h-7 w-7 object-cover rounded inline" /> ${files.length}` : '📷 Photo';
     }
     async function uploadPhotos(files) {
       const photos = [];
@@ -201,9 +201,9 @@
     function colorHeader(p, color) {
       const photo = gallery(p).find(x => x.color === color);
       const count = gallery(p).filter(x => x.color === color).length;
-      return `<tr class="bg-slate-100 border-t-4 border-white"><td colspan="7" class="p-2">${photo ? `<img src="${esc(photo.url)}" onerror="fallbackImg(this)" class="w-12 h-14 object-cover rounded inline mr-2" />` : '<span class="text-slate-400 mr-2">chhobi nei</span>'}<strong>${esc(color)}</strong>${count > 1 ? ` <span class="text-slate-400">(${count} ta chhobi)</span>` : ''}</td></tr>`;
+      return `<tr class="bg-slate-100 border-t-4 border-white"><td colspan="7" class="p-2">${photo ? `<img src="${esc(photo.url)}" onerror="fallbackImg(this)" class="w-12 h-14 object-cover rounded inline mr-2" />` : '<span class="text-slate-400 mr-2">no photo</span>'}<strong>${esc(color)}</strong>${count > 1 ? ` <span class="text-slate-400">(${count} photos)</span>` : ''}</td></tr>`;
     }
-    // ---------- SAMPLE DOKAN (aka chhobi) ----------
+    // ---------- SAMPLE SHOP (drawn images) ----------
     const SHAPES = {
       shirt: c => `<path d="M200 130 L250 115 Q300 160 350 115 L400 130 L490 220 L440 275 L405 245 L405 590 L195 590 L195 245 L160 275 L110 220Z" fill="${c}"/><path d="M300 150V590" stroke="#fff" stroke-opacity=".5" stroke-width="4"/><path d="M250 115L300 180L350 115" fill="none" stroke="#fff" stroke-width="10"/>`,
       tee: c => `<path d="M210 140 Q300 205 390 140 L500 210 L455 300 L405 275 L405 580 L195 580 L195 275 L145 300 L100 210Z" fill="${c}"/>`,
@@ -217,7 +217,7 @@
     };
     const drawing = (shape, hex) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800" viewBox="0 0 600 800"><rect width="600" height="800" fill="#efece6"/><ellipse cx="300" cy="715" rx="180" ry="18" fill="#000" opacity=".08"/>${SHAPES[shape](hex)}</svg>`);
     function loadSampleShop() {
-      if (!confirm('Ekhonkar SHOB product o chhobi muche sample product boshbe. Order o settings thakbe. Egiye jaben?')) return;
+      if (!confirm('All current products and photos will be replaced with sample products. Orders and settings will stay. Continue?')) return;
       const list = [
         ['Oxford Casual Shirt', 'Shirts', 'shirt', [['Blue', '#4a6fa5'], ['White', '#b9bec6']], 'M=8, L=6, XL=0', 850, 1450],
         ['Cotton Round Neck Tee', 'T-Shirts', 'tee', [['Black', '#222222'], ['Maroon', '#7d2438']], 'M=15, L=10, XL=4', 420, 850],
@@ -231,7 +231,7 @@
       ];
       db.products = list.map(([name, category, shape, colors, sizes, cost, price], n) => ({
         id: `s_${Date.now()}_${n}`, sku: `RZ-${101 + n}`, name, category, videoUrl: '', isSample: true,
-        description: 'Sample product. Chhobi o dam shudhu dekhanor jonno.',
+        description: 'Sample product. Image and price are for preview only.',
         image: drawing(shape, colors[0][1]), imageColor: colors[0][0],
         images: colors.slice(1).map(([color, hex]) => ({ url: drawing(shape, hex), color })),
         variants: colors.flatMap(([color, colorHex], c) => parseSizes(sizes).map(([size, qty], k) =>
@@ -240,14 +240,25 @@
       ui.cart = []; ui.editingProductId = null; ui.editingVariantId = null;
       saveDb(); render();
     }
+    const searchText = {};
+    function searchBox(placeholder) {
+      return `<input id="adminSearch" type="search" value="${esc(searchText[ui.adminTab] || '')}" oninput="searchText[ui.adminTab]=this.value;applySearch()" placeholder="${placeholder}" class="w-full border rounded-lg px-3 py-2 text-sm bg-white" />`;
+    }
+    function applySearch() {
+      const q = (searchText[ui.adminTab] || '').trim().toLowerCase();
+      document.querySelectorAll('[data-search]').forEach(el => { el.style.display = el.dataset.search.includes(q) ? '' : 'none'; });
+    }
+    const orderSearch = o => esc([o.id, o.customerName, o.phone, o.whatsapp, o.address, o.paymentMethod, o.txId, o.note, o.status,
+      new Date(o.createdAt).toLocaleString('en-GB'), ...o.items.map(i => `${i.name} ${i.color} ${i.size}`)].join(' ').toLowerCase());
+    const productSearch = p => esc([p.name, p.sku, p.category, ...p.variants.map(v => `${v.color} ${v.size}`)].join(' ').toLowerCase());
     function orderItemLink(i) {
       return `${location.origin}/?p=${encodeURIComponent(i.productId)}&c=${encodeURIComponent(i.color)}`;
     }
     function orderItemCell(i) {
       const p = db.products.find(x => x.id === i.productId);
-      if (!p) return `${esc(i.name)} (muche fela hoyeche)`;
+      if (!p) return `${esc(i.name)} (deleted)`;
       const photo = gallery(p).find(x => x.color === i.color)?.url || p.image;
-      return `<div class="flex items-center gap-2 mb-1"><a href="${esc(orderItemLink(i))}" target="_blank" rel="noopener"><img src="${esc(photo)}" onerror="fallbackImg(this)" class="w-14 h-16 object-cover rounded border" /></a><a href="${esc(orderItemLink(i))}" target="_blank" rel="noopener" class="text-blue-600 underline">${esc(i.color)} / ${esc(i.size)} x${i.qty}<br>Product dekhun</a></div>`;
+      return `<div class="flex items-center gap-2 mb-1"><a href="${esc(orderItemLink(i))}" target="_blank" rel="noopener"><img src="${esc(photo)}" onerror="fallbackImg(this)" class="w-14 h-16 object-cover rounded border" /></a><a href="${esc(orderItemLink(i))}" target="_blank" rel="noopener" class="text-blue-600 underline">${esc(i.color)} / ${esc(i.size)} x${i.qty}<br>View product</a></div>`;
     }
     function setCoverColor(productId, color) {
       const p = db.products.find(x => x.id === productId);
@@ -272,9 +283,9 @@
         try {
           const r = await api({ action: 'save', pass: ui.adminPass, db });
           if (r.ok) { db.rev = r.rev; ui.adminPass = db.settings.adminPass; return true; }
-          if (r.conflict) { db = r.db; render(); alert('Ei majhe notun order/change esheche. Data refresh holo, apnar change ti abar korun.'); }
-          else alert('Save hoyni: ' + r.error);
-        } catch { alert('Save hoyni. Internet check kore page reload din.'); }
+          if (r.conflict) { db = r.db; render(); alert('There is a new order or change. Data was refreshed, please make your change again.'); }
+          else alert('Not saved: ' + r.error);
+        } catch { alert('Not saved. Check your internet and reload the page.'); }
         return false;
       }).finally(() => pendingSaves--);
       return saveQueue;
@@ -285,7 +296,7 @@
       try {
         const r = await api({ action: 'load', pass: ui.adminPass });
         if (r.ok && r.db && !pendingSaves && r.db.rev !== db.rev) { db = r.db; render(); }
-      } catch { if (manual) alert('Refresh hoyni. Internet check korun.'); }
+      } catch { if (manual) alert('Refresh failed. Check your internet.'); }
     }
     setInterval(() => refreshAdmin(false), 30000);
     const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
@@ -352,7 +363,7 @@
           const box = document.getElementById('heroImagesBox');
           box.value = (box.value.trim() + '\n' + c.toDataURL('image/jpeg', 0.7)).trim();
           input.value = '';
-          alert('Chhobi jog hoyeche. Ekhon Save Settings din.');
+          alert('Photo added. Now click Save Settings.');
         };
         img.src = r.result;
       };
@@ -468,7 +479,7 @@
       const noPhoto = [...new Map(p.variants.map(v => [v.color, v.colorHex])).entries()].filter(([c]) => !list.some(x => x.color === c));
       if (list.length + noPhoto.length < 2) return '';
       const label = t => `<span class="block text-[11px] text-center truncate">${esc(t)}</span>`;
-      return `<div class="bg-white p-2"><p class="text-xs font-semibold mb-1">Chhobi te click kore pochhonder color bachai korun</p><div class="flex gap-2 overflow-x-auto">${list.map((x, n) =>
+      return `<div class="bg-white p-2"><p class="text-xs font-semibold mb-1">Click a photo to choose your color</p><div class="flex gap-2 overflow-x-auto">${list.map((x, n) =>
         `<button type="button" onclick="showPhoto(${n})" class="w-16 shrink-0"><img src="${esc(x.url)}" onerror="fallbackImg(this)" class="w-16 h-20 object-cover border-2 ${n === galleryIndex ? 'border-black' : 'border-transparent'}" />${label(x.color)}</button>`).join('')}</div>${noPhoto.length ? `<div class="flex flex-wrap gap-2 mt-2">${noPhoto.map(([c]) =>
         `<button type="button" onclick="selectColor('${esc(c)}')" class="px-3 py-1.5 text-xs border ${c === ui.selectedColor ? 'border-black font-semibold' : 'border-stone-300'}">${esc(c)}</button>`).join('')}</div>` : ''}</div>`;
     }
@@ -604,7 +615,7 @@
       }
       ui.activeProductId = null;
       updateBagBadge();
-      openCartDrawer(); // Smooth slide animation ONLY when Order Now is clicked!
+      startCheckout(); // Order Now goes straight to checkout
     }
 
     // ---------- BAG DRAWER & CHECKOUT ----------
@@ -646,7 +657,7 @@
           <div class="pt-4 border-t space-y-3">
             <div class="flex justify-between text-sm font-semibold"><span>Subtotal</span><span>${money(subtotal)}</span></div>
             <button type="button" onclick="startCheckout(this)" class="w-full bg-[#1A1A1A] text-white py-3 text-xs uppercase tracking-widest hover:bg-black">
-              Proceed to Checkout (No Account Needed)
+              Checkout
             </button>
             <button type="button" onclick="closeModal()" class="w-full border border-stone-300 py-2.5 text-xs uppercase tracking-wider">Add More Items</button>
           </div>` : ''}`;
@@ -665,7 +676,8 @@
     }
 
     async function startCheckout(btn) {
-      btn.disabled = true;
+      if (btn) btn.disabled = true;
+      else document.getElementById('modalRoot').innerHTML = '<div class="fixed inset-0 z-50 bg-black/60 flex items-center justify-center text-white text-sm">Opening checkout...</div>';
       await loadStore();
       if (ui.cart.length) openCheckoutModal(); else refreshCartDrawerInner();
     }
@@ -720,7 +732,9 @@
               </div>
               <div><label class="text-xs font-semibold">Order Notes</label><input name="note" placeholder="Optional delivery instruction" class="w-full border p-2 mt-1" /></div>
               <div class="border-t pt-3 text-xs space-y-1">
-                <p class="flex justify-between"><span>Items Subtotal:</span><strong>${money(subtotal)}</strong></p>
+                ${ui.cart.map(i => `<p class="flex justify-between gap-3"><span>${esc(i.name)} (${esc(i.color)} / ${esc(i.size)}) x${i.qty}</span><span>${money(i.price * i.qty)}</span></p>`).join('')}
+                <button type="button" onclick="openCartDrawer()" class="underline text-stone-500">Change or remove items</button>
+                <p class="flex justify-between border-t pt-2"><span>Items Subtotal:</span><strong>${money(subtotal)}</strong></p>
                 <p class="flex justify-between"><span>Delivery Charge:</span><strong id="coDelivery">${money(deliveryFor(subtotal, 'INSIDE_DHAKA'))}</strong></p>
                 <p class="flex justify-between text-base border-t pt-2"><span class="font-semibold">Total Payable:</span><strong id="coTotal">${money(subtotal + deliveryFor(subtotal, 'INSIDE_DHAKA'))}</strong></p>
                 ${Number(s.freeDeliveryOver) ? `<p class="text-stone-500">Free delivery applies automatically on orders of ${money(s.freeDeliveryOver)} or more.</p>` : ''}
@@ -753,11 +767,11 @@
           },
           items: ui.cart.map(i => ({ productId: i.productId, variantId: i.variantId, qty: i.qty }))
         });
-      } catch { r = { ok: false, error: 'Internet problem. Abar try korun.' }; }
+      } catch { r = { ok: false, error: 'Internet problem. Please try again.' }; }
       if (!r.ok) {
         btn.disabled = false; btn.textContent = 'Confirm Order';
         if (r.data) { applyPublic(r.data); render(); }
-        return alert('Order hoyni: ' + r.error);
+        return alert('Order failed: ' + r.error);
       }
       const order = r.order;
       orderRequestId = null;
@@ -792,8 +806,8 @@
     const cleanSize = el => { el.value = el.value.replace(/['"\\<>]/g, ''); };
     const today = () => new Date().toLocaleDateString('en-CA');
     function downloadExcel(rows, sheetName, fileName) {
-      if (!window.XLSX) return alert('Excel tool load hoyni. Internet check kore page reload din.');
-      if (!rows.length) return alert('Download korar moto data nai.');
+      if (!window.XLSX) return alert('Excel tool did not load. Check your internet and reload.');
+      if (!rows.length) return alert('There is no data to download.');
       const ws = XLSX.utils.json_to_sheet(rows);
       ws['!cols'] = Object.keys(rows[0]).map(k => ({ wch: Math.min(50, Math.max(k.length, ...rows.map(r => String(r[k] ?? '').length)) + 2) }));
       const wb = XLSX.utils.book_new();
@@ -859,14 +873,14 @@
         }
         storeState = 'READY';
         render();
-      } catch (err) { alert('Connect hoyni: ' + err.message); }
+      } catch (err) { alert('Could not connect: ' + err.message); }
     }
     const CLOSED = ['DELIVERED', 'CANCELLED', 'RETURNED'];
     const isClosed = o => CLOSED.includes(o.status);
     const visibleOrders = () => db.orders.filter(o => isClosed(o) === (ui.adminTab === 'HISTORY') && (ui.orderFilter === 'ALL' || o.status === ui.orderFilter));
     function deleteOrder(id) {
       const o = db.orders.find(x => x.id === id);
-      if (!o || !confirm(`${o.customerName} er order ${id} chirotore muche felben?` + (o.stockDeducted ? '\nProduct gulo stock e fire jabe.' : ''))) return;
+      if (!o || !confirm(`${o.customerName} - delete order ${id} permanently?` + (o.stockDeducted ? '\nThe items will return to stock.' : ''))) return;
       if (o.stockDeducted) o.items.forEach(i => {
         const v = db.products.find(p => p.id === i.productId)?.variants.find(x => x.id === i.variantId);
         if (v) v.stock += Number(i.qty);
@@ -897,12 +911,12 @@
       const form = e.target, f = new FormData(form), btn = form.querySelector('button[type="submit"]');
       const files = [...form.querySelector('input[name="photos"]').files];
       const sizes = parseSizes(f.get('sizes'));
-      if (!files.length) return alert('Age chhobi add korun.');
-      if (!sizes) return alert('Size=Quantity evabe likhun. Jemon: M=10, L=5, XL=0');
+      if (!files.length) return alert('Please add a photo first.');
+      if (!sizes) return alert('Write as Size=Quantity. Example: M=10, L=5, XL=0');
       btn.disabled = true; btn.textContent = 'Saving...';
       let photos;
       try { photos = await uploadPhotos(files); }
-      catch (err) { btn.disabled = false; btn.textContent = 'Save Product'; return alert('Chhobi upload hoyni: ' + err.message); }
+      catch (err) { btn.disabled = false; btn.textContent = 'Save Product'; return alert('Photo upload failed: ' + err.message); }
       const color = f.get('vColor').trim() || 'Color 1';
       db.products.unshift({
         id: 'p_' + Date.now(), sku: f.get('sku').trim(), name: f.get('name').trim(), category: f.get('category'),
@@ -936,7 +950,7 @@
       const files = [...(document.getElementById('ev_photo_' + variantId)?.files || [])];
       let photos = [];
       try { photos = await uploadPhotos(files); }
-      catch (err) { return alert('Chhobi upload hoyni: ' + err.message); }
+      catch (err) { return alert('Photo upload failed: ' + err.message); }
       applyEditVariant(productId, variantId, photos);
     }
     function applyEditVariant(productId, variantId, photos) {
@@ -968,18 +982,18 @@
       const form = e.target, f = new FormData(form), btn = form.querySelector('button[type="submit"]');
       const files = [...form.querySelector('input[name="photos"]').files];
       const sizes = parseSizes(f.get('sizes'));
-      if (!sizes) return alert('Size=Quantity evabe likhun. Jemon: 28=10, 29=5, 30=0');
+      if (!sizes) return alert('Write as Size=Quantity. Example: 28=10, 29=5, 30=0');
       let p = db.products.find(x => x.id === productId);
       if (!p) return;
       const typed = f.get('color').trim();
-      if (!typed && !files.length) return alert('Chhobi add korun.');
+      if (!typed && !files.length) return alert('Please add a photo.');
       let n = 1; while (p.variants.some(v => v.color === 'Color ' + n)) n++;
       const old = p.variants.find(v => v.color.toLowerCase() === typed.toLowerCase());
       const color = old ? old.color : typed || 'Color ' + n;
       btn.disabled = true;
       let photos = [];
       try { photos = await uploadPhotos(files); }
-      catch (err) { btn.disabled = false; return alert('Chhobi upload hoyni: ' + err.message); }
+      catch (err) { btn.disabled = false; return alert('Photo upload failed: ' + err.message); }
       p = db.products.find(x => x.id === productId);
       if (!p) return;
       setColorPhotos(p, color, photos);
@@ -1195,6 +1209,7 @@
                 ${['ALL', ...(ui.adminTab === 'HISTORY' ? CLOSED : ['PENDING','CONFIRMED','PROCESSING','SHIPPED'])].map(st => `<option value="${st}" ${ui.orderFilter===st?'selected':''}>${st}</option>`).join('')}
               </select>
             </div>
+            ${searchBox('Search name, phone, order ID, address or product...')}
             ${list.length ? `<div class="overflow-auto border rounded-lg" style="max-height:70vh">
               <table class="text-xs border-collapse whitespace-nowrap text-left">
                 <thead><tr>${['#','Order ID','Date & Time','Customer Name','Phone','WhatsApp','Address','Upazila','District','Division','Delivery Area','Products (Color / Size x Qty)','Product Photo & Link','Total Qty','Subtotal','Delivery','Total','Payment','Transaction ID','Customer Note','Stock','Status','Delete'].map(h => `<th class="border px-3 py-2 bg-slate-100 sticky top-0">${h}</th>`).join('')}</tr></thead>
@@ -1211,7 +1226,7 @@
                     o.stockDeducted ? 'Deducted' : 'Restored',
                     `<select onchange="updateOrderStatus('${o.id}',this.value)" class="border rounded px-2 py-1 bg-slate-50">${['PENDING','CONFIRMED','PROCESSING','SHIPPED','DELIVERED','CANCELLED','RETURNED'].map(st => `<option value="${st}" ${o.status===st?'selected':''}>${st}</option>`).join('')}</select>`,
                     `<button type="button" onclick="deleteOrder('${o.id}')" class="text-rose-600 underline">Delete</button>`];
-                  return `<tr class="hover:bg-slate-50 align-top">${cells.map(c => `<td class="border px-3 py-2">${c ?? ''}</td>`).join('')}</tr>`;
+                  return `<tr data-search="${orderSearch(o)}" class="hover:bg-slate-50 align-top">${cells.map(c => `<td class="border px-3 py-2">${c ?? ''}</td>`).join('')}</tr>`;
                 }).join('')}</tbody>
               </table>
             </div>` : `<p class="text-sm text-slate-500">No orders match this filter.</p>`}
@@ -1228,10 +1243,10 @@
               </div>
               <input name="videoUrl" placeholder="Product Video Link (YouTube / Shorts / MP4 - Optional)" class="w-full border rounded px-3 py-2 text-xs" />
               <textarea name="description" placeholder="Product description" class="w-full border rounded px-3 py-2"></textarea>
-              <p class="text-xs font-semibold text-slate-600 pt-1">Chhobi, Size, Price & Cost</p>
+              <p class="text-xs font-semibold text-slate-600 pt-1">Photo, Size, Price & Cost</p>
               <div class="grid grid-cols-3 gap-2">
-                <label class="col-span-1 h-9 text-xs border rounded cursor-pointer bg-emerald-50 flex items-center justify-center gap-1 overflow-hidden"><span>📷 Chhobi</span><input type="file" name="photos" accept="image/*" multiple onchange="previewPhotos(this)" class="hidden" /></label>
-                <input name="vColor" placeholder="Color naam (jemon Black)" class="col-span-2 border rounded px-2 py-1.5 min-w-0" />
+                <label class="col-span-1 h-9 text-xs border rounded cursor-pointer bg-emerald-50 flex items-center justify-center gap-1 overflow-hidden"><span>📷 Photo</span><input type="file" name="photos" accept="image/*" multiple onchange="previewPhotos(this)" class="hidden" /></label>
+                <input name="vColor" placeholder="Color name (e.g. Black)" class="col-span-2 border rounded px-2 py-1.5 min-w-0" />
                 <input required name="sizes" placeholder="Size = Stock: M=10, L=5, XL=0" oninput="cleanSize(this)" class="col-span-3 border rounded px-2 py-1.5" />
               </div>
               <div class="grid grid-cols-2 gap-2">
@@ -1245,11 +1260,12 @@
             <div class="xl:col-span-2 bg-white p-5 rounded-xl border space-y-4">
               <div class="flex justify-between items-center">
                 <h2 class="font-semibold text-base">Catalog — Edit Prices, Costs, Sizes & Stock</h2>
-                <div class="flex gap-3 items-center"><button type="button" onclick="loadSampleShop()" class="text-xs bg-blue-600 text-white px-3 py-1.5 rounded">Sample Dokan Bosan</button><button onclick="clearSampleProducts()" class="text-xs text-rose-600 underline">Remove Sample Products</button></div>
+                <div class="flex gap-3 items-center"><button type="button" onclick="loadSampleShop()" class="text-xs bg-blue-600 text-white px-3 py-1.5 rounded">Load Sample Products</button><button onclick="clearSampleProducts()" class="text-xs text-rose-600 underline">Remove Sample Products</button></div>
               </div>
               <div class="space-y-4">
+                ${searchBox('Search product name, SKU, category, color or size...')}
                 ${db.products.map(p => `
-                  <div class="border rounded-lg p-4 space-y-3 text-sm">
+                  <div data-search="${productSearch(p)}" class="border rounded-lg p-4 space-y-3 text-sm">
                     <div class="flex justify-between items-start gap-3">
                       <div class="flex gap-3">
                         <img src="${esc(p.image)}" onerror="fallbackImg(this)" class="w-12 h-14 object-cover rounded bg-slate-100" />
@@ -1273,10 +1289,10 @@
                           <select name="category" class="border bg-white rounded px-2 py-1.5">${categoryOptions(p.category)}</select>
                         </div>
                         <div>
-                          <p class="font-semibold mb-1">Website e shobar age kon chhobi dekhabe? Chhobi te click kore Save Info din.</p>
+                          <p class="font-semibold mb-1">Which photo should show first on the website? Click a photo, then Save Info.</p>
                           <div class="flex flex-wrap gap-2">${[...new Set(p.variants.map(v => v.color))].map(c => {
                             const photo = gallery(p).find(x => x.color === c);
-                            return `<label class="cursor-pointer text-center w-16">${photo ? `<input type="radio" name="cover" value="${esc(c)}" ${p.imageColor === c ? 'checked' : ''} class="peer sr-only" /><img src="${esc(photo.url)}" onerror="fallbackImg(this)" class="w-16 h-20 object-cover rounded border-4 border-transparent peer-checked:border-blue-600" />` : '<span class="flex items-center justify-center w-16 h-20 rounded border text-[10px] text-slate-400">chhobi nei</span>'}<span class="block truncate">${esc(c)}</span></label>`;
+                            return `<label class="cursor-pointer text-center w-16">${photo ? `<input type="radio" name="cover" value="${esc(c)}" ${p.imageColor === c ? 'checked' : ''} class="peer sr-only" /><img src="${esc(photo.url)}" onerror="fallbackImg(this)" class="w-16 h-20 object-cover rounded border-4 border-transparent peer-checked:border-blue-600" />` : '<span class="flex items-center justify-center w-16 h-20 rounded border text-[10px] text-slate-400">no photo</span>'}<span class="block truncate">${esc(c)}</span></label>`;
                           }).join('')}</div>
                         </div>
                         <input name="videoUrl" value="${esc(p.videoUrl || '')}" placeholder="YouTube / MP4 Video Link (Optional)" class="w-full border bg-white rounded px-2 py-1.5" />
@@ -1293,7 +1309,7 @@
                         <tbody class="divide-y">
                           ${groupedVariants(p).map(([v, first]) => (first ? colorHeader(p, v.color) : '') + (ui.editingVariantId === v.id ? `
                             <tr class="bg-blue-50/50">
-                              <td class="py-1.5"><label class="inline-flex items-center gap-1 border rounded px-2 py-1 mb-1 cursor-pointer bg-emerald-50"><span>📷 Chhobi add</span><input id="ev_photo_${v.id}" type="file" accept="image/*" multiple onchange="previewPhotos(this)" class="hidden" /></label><br><input id="ev_color_${v.id}" value="${esc(v.color)}" class="border rounded px-1.5 py-1 w-20 bg-white" /></td>
+                              <td class="py-1.5"><label class="inline-flex items-center gap-1 border rounded px-2 py-1 mb-1 cursor-pointer bg-emerald-50"><span>📷 Add Photo</span><input id="ev_photo_${v.id}" type="file" accept="image/*" multiple onchange="previewPhotos(this)" class="hidden" /></label><br><input id="ev_color_${v.id}" value="${esc(v.color)}" class="border rounded px-1.5 py-1 w-20 bg-white" /></td>
                               <td><input id="ev_size_${v.id}" list="sizeList" value="${esc(v.size)}" oninput="cleanSize(this)" class="border rounded px-1 py-1 bg-white w-16" /></td>
                               <td><input id="ev_cost_${v.id}" type="number" value="${v.cost}" class="border rounded px-1.5 py-1 w-16 bg-white" /></td>
                               <td><input id="ev_price_${v.id}" type="number" value="${v.price}" class="border rounded px-1.5 py-1 w-16 bg-white" /></td>
@@ -1319,8 +1335,8 @@
                       </table>
                     </div>
                     <form onsubmit="addVariantToProduct('${p.id}',event)" class="flex flex-wrap gap-2 pt-2 border-t text-xs">
-                      <label class="px-2 py-1 border rounded cursor-pointer bg-emerald-50 flex items-center justify-center gap-1 overflow-hidden"><span>📷 Chhobi</span><input type="file" name="photos" accept="image/*" multiple onchange="previewPhotos(this)" class="hidden" /></label>
-                      <input name="color" placeholder="Color naam" class="border rounded px-2 py-1 w-24" />
+                      <label class="px-2 py-1 border rounded cursor-pointer bg-emerald-50 flex items-center justify-center gap-1 overflow-hidden"><span>📷 Photo</span><input type="file" name="photos" accept="image/*" multiple onchange="previewPhotos(this)" class="hidden" /></label>
+                      <input name="color" placeholder="Color name" class="border rounded px-2 py-1 w-24" />
                       <input required name="sizes" placeholder="28=10, 29=5, 30=0" oninput="cleanSize(this)" class="border rounded px-2 py-1 w-44" />
                       <input required type="number" name="cost" placeholder="Cost" class="border rounded px-2 py-1 w-16" />
                       <input required type="number" name="price" placeholder="Price" class="border rounded px-2 py-1 w-16" />
@@ -1375,7 +1391,7 @@
               <div class="sm:col-span-2"><label class="text-xs font-semibold">Announcement Bar</label><input name="announcement" value="${esc(s.announcement)}" class="w-full border rounded p-2 mt-1" /></div>
               <div class="sm:col-span-2"><label class="text-xs font-semibold">Hero Title</label><input name="heroTitle" value="${esc(s.heroTitle)}" class="w-full border rounded p-2 mt-1" /></div>
               <div class="sm:col-span-2"><label class="text-xs font-semibold">Hero Subtitle</label><input name="heroSubtitle" value="${esc(s.heroSubtitle)}" class="w-full border rounded p-2 mt-1" /></div>
-              <div class="sm:col-span-2"><label class="text-xs font-semibold">Banner Images (prottek line e ek ta chhobi)</label><textarea id="heroImagesBox" name="heroImage" rows="4" wrap="off" class="w-full border rounded p-2 mt-1 text-xs">${esc(s.heroImage)}</textarea><label class="inline-block text-xs bg-slate-100 border px-3 py-1.5 rounded cursor-pointer">+ Device theke chhobi jog korun <input type="file" accept="image/*" onchange="addHeroImage(this)" class="hidden" /></label></div>
+              <div class="sm:col-span-2"><label class="text-xs font-semibold">Banner Images (one image per line)</label><textarea id="heroImagesBox" name="heroImage" rows="4" wrap="off" class="w-full border rounded p-2 mt-1 text-xs">${esc(s.heroImage)}</textarea><label class="inline-block text-xs bg-slate-100 border px-3 py-1.5 rounded cursor-pointer">+ Add photo from device <input type="file" accept="image/*" onchange="addHeroImage(this)" class="hidden" /></label></div>
               <div class="sm:col-span-2"><label class="text-xs font-semibold">Business Address</label><input name="address" value="${esc(s.address)}" class="w-full border rounded p-2 mt-1" /></div>
               <div><label class="text-xs font-semibold">Inside Dhaka (৳)</label><input type="number" name="insideDhakaCharge" value="${s.insideDhakaCharge}" class="w-full border rounded p-2 mt-1" /></div>
               <div><label class="text-xs font-semibold">Outside Dhaka (৳)</label><input type="number" name="outsideDhakaCharge" value="${s.outsideDhakaCharge}" class="w-full border rounded p-2 mt-1" /></div>
@@ -1411,6 +1427,13 @@
     }
 
     function render() {
+      const searching = document.activeElement?.id === 'adminSearch';
+      queueMicrotask(() => {
+        const box = document.getElementById('adminSearch');
+        if (!box) return;
+        applySearch();
+        if (searching) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
+      });
       db.products.forEach(normalizePhotos);
       const root = document.getElementById('app');
       if (ui.mode === 'ADMIN_LOGIN') root.innerHTML = renderAdminLogin();
