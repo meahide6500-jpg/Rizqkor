@@ -54,10 +54,10 @@ export default async (request) => {
         continue;
       }
       const pass = db ? db.settings.adminPass : adminPass;
-      if (!pass) return json({ ok: false, error: 'Netlify te ADMIN_PASS set kora hoyni.' });
+      if (!pass) return json({ ok: false, error: 'ADMIN_PASS is not set in Netlify.' });
       if (req.pass !== pass) return json({ ok: false, error: 'Wrong password!' });
       if (req.action === 'upload') {
-        if (!/^data:image\/jpeg;base64,/.test(req.data || '') || req.data.length > 2000000) return json({ ok: false, error: 'Chhobi ta onek boro ba thik na.' });
+        if (!/^data:image\/jpeg;base64,/.test(req.data || '') || req.data.length > 2000000) return json({ ok: false, error: 'The photo is too large or invalid.' });
         const id = crypto.randomUUID();
         await images().set(id, req.data);
         return json({ ok: true, url: `/api?img=${id}` });
@@ -73,7 +73,7 @@ export default async (request) => {
       }
       return json({ ok: false, error: 'Unknown request' });
     }
-    return json({ ok: false, error: 'Server busy, abar try korun.' });
+    return json({ ok: false, error: 'Server busy, please try again.' });
   } catch (err) {
     return json({ ok: false, error: String(err) });
   }
@@ -90,14 +90,14 @@ function publicData_(db) {
   return { ok: true, settings: settings, products: products };
 }
 function placeOrder_(db, req) {
-  if (!db) return { ok: false, error: 'Store ekhono ready na.' };
+  if (!db) return { ok: false, error: 'The store is not ready yet.' };
   const same = db.orders.find(o => o.requestId === req.requestId);
   if (same) return { ok: true, order: same, data: publicData_(db) };
 
   const text = (v, max) => String(v || '').trim().slice(0, max || 200);
   const c = req.customer || {};
-  if (!text(c.name) || !text(c.phone) || !text(c.address)) return { ok: false, error: 'Name, phone, address din.' };
-  if (!req.items || !req.items.length) return { ok: false, error: 'Bag khali.' };
+  if (!text(c.name) || !text(c.phone) || !text(c.address)) return { ok: false, error: 'Please enter name, phone and address.' };
+  if (!req.items || !req.items.length) return { ok: false, error: 'Your bag is empty.' };
 
   // Price ar stock server theke hishab hoy
   const items = [];
@@ -105,7 +105,7 @@ function placeOrder_(db, req) {
     const p = db.products.find(x => x.id === it.productId);
     const v = p && p.variants.find(x => x.id === it.variantId);
     const qty = Math.floor(Number(it.qty));
-    if (!v || !(qty > 0) || v.stock < qty) return { ok: false, error: 'Stock nai: ' + (p ? p.name : 'product'), data: publicData_(db) };
+    if (!v || !(qty > 0) || v.stock < qty) return { ok: false, error: 'Out of stock: ' + (p ? p.name : 'product'), data: publicData_(db) };
     v.stock -= qty;
     items.push({ productId: p.id, variantId: v.id, name: p.name, image: String(p.image).indexOf('data:') === 0 ? '' : p.image,
       color: v.color, size: v.size, price: v.discountPrice || v.price, cost: v.cost, qty: qty });
